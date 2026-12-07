@@ -1,0 +1,14 @@
+/backend-laravel/vendor/
+/backend-laravel/node_modules/
+/backend-laravel/.env
+/backend-laravel/public/hot
+/backend-laravel/public/storage
+/backend-laravel/storage/*.key
+/engine-rust/target/
+/engine-rust/.env
+/mobile-flutter/build/
+/mobile-flutter/.dart_tool/
+/mobile-flutter/.flutter-plugins
+/mobile-flutter/.flutter-plugins-dependencies
+.DS_Store
+Thumbs.db
