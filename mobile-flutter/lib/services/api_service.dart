@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../models/cached_student.dart';
 import '../models/scan_result.dart';
@@ -38,17 +39,26 @@ class ApiService {
     http.Client? client,
     SecureStorageService? secureStorage,
     LocalDbService? localDb,
-  })  : _client = client ?? http.Client(),
+  })  : _client = client ?? _createDefaultHttpClient(),
         _secureStorage = secureStorage ?? SecureStorageService(),
         _localDb = localDb ?? LocalDbService.instance;
 
-  static const Duration _singleScanTimeout = Duration(seconds: 3);
-  static const Duration _standardTimeout = Duration(seconds: 12);
+  static final ApiService instance = ApiService();
+
+  static const Duration _connectTimeout = Duration(seconds: 10);
+  static const Duration _receiveTimeout = Duration(seconds: 10);
   static const int _batchChunkSize = 100;
 
   final http.Client _client;
   final SecureStorageService _secureStorage;
   final LocalDbService _localDb;
+
+  static http.Client _createDefaultHttpClient() {
+    final ioHttpClient = HttpClient()
+      ..connectionTimeout = _connectTimeout
+      ..idleTimeout = const Duration(seconds: 15);
+    return IOClient(ioHttpClient);
+  }
 
   Future<void> login({
     required ServerConfig config,
@@ -57,7 +67,10 @@ class ApiService {
   }) async {
     await _localDb.saveServerConfig(config);
 
-    final uri = Uri.parse('${config.normalizedLaravelBaseUrl}/api/v1/auth/login');
+    final uri = ServerConfig.buildEndpointUri(
+      config.normalizedLaravelBaseUrl,
+      '/api/v1/auth/login',
+    );
     late http.Response response;
     try {
       response = await _client
@@ -73,11 +86,15 @@ class ApiService {
               'device_name': 'Flutter-Scanner-Android',
             }),
           )
-          .timeout(_standardTimeout);
+          .timeout(_receiveTimeout);
     } on TimeoutException {
-      throw ApiException('Koneksi ke server login timeout. Periksa URL & jaringan.');
+      throw ApiException('Koneksi ke server login timeout. Periksa jaringan.');
     } on SocketException {
       throw ApiException('Tidak dapat terhubung ke server (${config.normalizedLaravelBaseUrl}).');
+    } on HandshakeException {
+      throw ApiException('Koneksi HTTPS gagal (SSL handshake error).');
+    } on TlsException {
+      throw ApiException('Koneksi aman TLS gagal terhubung ke server.');
     } on http.ClientException catch (e) {
       throw ApiException('Gagal menghubungi server: ${e.message}');
     }
@@ -113,8 +130,9 @@ class ApiService {
   Future<int> syncOfflineCache() async {
     final token = await _requireToken();
     final config = await _localDb.getServerConfig();
-    final uri = Uri.parse(
-      '${config.normalizedLaravelBaseUrl}/api/v1/students/offline-cache',
+    final uri = ServerConfig.buildEndpointUri(
+      config.normalizedLaravelBaseUrl,
+      '/api/v1/students/offline-cache',
     );
 
     late http.Response response;
@@ -127,11 +145,15 @@ class ApiService {
               'Authorization': 'Bearer $token',
             },
           )
-          .timeout(_standardTimeout);
+          .timeout(_receiveTimeout);
     } on TimeoutException {
       throw ApiException('Unduh cache siswa timeout.');
     } on SocketException {
-      throw ApiException('Tidak dapat terhubung ke server Laravel.');
+      throw ApiException('Tidak dapat terhubung ke server.');
+    } on HandshakeException {
+      throw ApiException('Koneksi HTTPS gagal saat mengunduh data siswa.');
+    } on TlsException {
+      throw ApiException('Koneksi aman TLS gagal saat mengunduh data siswa.');
     } on http.ClientException catch (e) {
       throw ApiException('Gagal mengunduh cache: ${e.message}');
     }
@@ -167,7 +189,7 @@ class ApiService {
     return students.length;
   }
 
-  /// Sends a single scan to Rust Sidecar Engine with a strict 3-second timeout.
+  /// Sends a single scan to the backend with a 10-second connect & receive timeout.
   /// Throws [OfflineFallbackException] when network is unavailable or server returns 5xx.
   Future<ScanResult> sendSingleScan({
     required String qrToken,
@@ -176,7 +198,10 @@ class ApiService {
   }) async {
     final token = await _requireToken();
     final config = await _localDb.getServerConfig();
-    final uri = Uri.parse('${config.effectiveScanBaseUrl}/api/v1/scan');
+    final uri = ServerConfig.buildEndpointUri(
+      config.effectiveScanBaseUrl,
+      '/api/v1/scan',
+    );
     final isoScannedAt = TimeHelper.formatIso8601WithOffset(scannedAt);
 
     late http.Response response;
@@ -195,13 +220,17 @@ class ApiService {
               'scanned_at': isoScannedAt,
             }),
           )
-          .timeout(_singleScanTimeout);
+          .timeout(_receiveTimeout);
     } on TimeoutException {
-      throw OfflineFallbackException('Koneksi scan timeout (>3 detik).');
+      throw OfflineFallbackException('Koneksi scan timeout.');
     } on SocketException {
       throw OfflineFallbackException('Jaringan tidak terjangkau.');
+    } on HandshakeException {
+      throw OfflineFallbackException('Koneksi HTTPS terputus saat handshake.');
+    } on TlsException {
+      throw OfflineFallbackException('Koneksi aman TLS terputus.');
     } on http.ClientException catch (e) {
-      throw OfflineFallbackException('Gagal terhubung ke engine: ${e.message}');
+      throw OfflineFallbackException('Gagal terhubung ke server: ${e.message}');
     }
 
     if (response.statusCode == 401) {
@@ -210,7 +239,7 @@ class ApiService {
 
     if (response.statusCode >= 500) {
       throw OfflineFallbackException(
-        'Server engine mengalami gangguan sementara (HTTP ${response.statusCode}).',
+        'Server mengalami gangguan sementara (HTTP ${response.statusCode}).',
       );
     }
 
@@ -236,7 +265,10 @@ class ApiService {
 
     final token = await _requireToken();
     final config = await _localDb.getServerConfig();
-    final uri = Uri.parse('${config.effectiveScanBaseUrl}/api/v1/scan/batch');
+    final uri = ServerConfig.buildEndpointUri(
+      config.effectiveScanBaseUrl,
+      '/api/v1/scan/batch',
+    );
 
     var totalProcessed = 0;
     var totalInserted = 0;
@@ -263,11 +295,15 @@ class ApiService {
                 'items': chunk.map((item) => item.toBatchItemJson()).toList(),
               }),
             )
-            .timeout(_standardTimeout);
+            .timeout(_receiveTimeout);
       } on TimeoutException {
         throw ApiException('Sinkronisasi batch timeout. Antrean tetap aman tersimpan.');
       } on SocketException {
         throw ApiException('Tidak ada koneksi ke server scan (${config.effectiveScanBaseUrl}).');
+      } on HandshakeException {
+        throw ApiException('Koneksi HTTPS gagal saat sinkronisasi antrean.');
+      } on TlsException {
+        throw ApiException('Koneksi aman TLS gagal saat sinkronisasi antrean.');
       } on http.ClientException catch (e) {
         throw ApiException('Gagal mengirim antrean: ${e.message}');
       }
@@ -292,8 +328,6 @@ class ApiService {
         allErrors.add(BatchErrorDetail.fromJson(err));
       }
 
-      // All items in this 200 OK batch received a final server disposition
-      // (inserted, duplicate skipped, or terminal validation/denial error).
       await _localDb.removeQueueItemsByUuids(
         chunk.map((item) => item.clientScanUuid).toList(),
       );

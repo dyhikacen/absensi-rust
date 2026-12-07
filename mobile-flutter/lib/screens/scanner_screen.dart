@@ -39,7 +39,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   @override
   void initState() {
     super.initState();
-    _apiService = widget.apiService ?? ApiService();
+    _apiService = widget.apiService ?? ApiService.instance;
     _scannerController = MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
       formats: const [BarcodeFormat.qrCode],
@@ -88,7 +88,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
 
     _lastScannedAt[qrToken] = now;
-    _isProcessing = true;
+    setState(() {
+      _isProcessing = true;
+    });
     await HapticFeedback.heavyImpact();
 
     try {
@@ -119,7 +121,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
         (_) => false,
       );
     } finally {
-      _isProcessing = false;
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      } else {
+        _isProcessing = false;
+      }
     }
   }
 
@@ -304,7 +312,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    _isOfflineMode ? 'MODE OFFLINE (FALLBACK)' : 'MODE ONLINE-FIRST',
+                    _isProcessing
+                        ? 'MEMPROSES SCAN...'
+                        : (_isOfflineMode
+                            ? 'MODE OFFLINE (FALLBACK)'
+                            : 'MODE ONLINE-FIRST'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,

@@ -102,21 +102,59 @@ class LocalDbService {
   }
 
   Future<void> saveServerConfig(ServerConfig config) async {
-    await setSetting(_keyLaravelUrl, config.normalizedLaravelBaseUrl);
-    await setSetting(_keyRustUrl, config.rustBaseUrl.trim());
+    final cleanLaravel = ServerConfig.sanitizeUrl(config.laravelBaseUrl);
+    final cleanRust = ServerConfig.sanitizeUrl(config.rustBaseUrl);
+    await setSetting(
+      _keyLaravelUrl,
+      cleanLaravel.isNotEmpty ? cleanLaravel : ServerConfig.productionBaseUrl,
+    );
+    await setSetting(
+      _keyRustUrl,
+      cleanRust.isNotEmpty ? cleanRust : ServerConfig.productionBaseUrl,
+    );
+  }
+
+  /// Auto-migrates legacy local/dev URLs saved in local storage to production HTTPS.
+  Future<void> migrateLegacyUrls() async {
+    final storedLaravel = await getSetting(_keyLaravelUrl);
+    final storedRust = await getSetting(_keyRustUrl);
+
+    if (storedLaravel == null ||
+        storedLaravel.trim().isEmpty ||
+        ServerConfig.isLegacyLocalUrl(storedLaravel)) {
+      await setSetting(_keyLaravelUrl, ServerConfig.productionBaseUrl);
+    } else {
+      final sanitized = ServerConfig.sanitizeUrl(storedLaravel);
+      if (sanitized != storedLaravel) {
+        await setSetting(_keyLaravelUrl, sanitized);
+      }
+    }
+
+    if (storedRust == null ||
+        storedRust.trim().isEmpty ||
+        ServerConfig.isLegacyLocalUrl(storedRust)) {
+      await setSetting(_keyRustUrl, ServerConfig.productionBaseUrl);
+    } else {
+      final sanitized = ServerConfig.sanitizeUrl(storedRust);
+      if (sanitized != storedRust) {
+        await setSetting(_keyRustUrl, sanitized);
+      }
+    }
   }
 
   Future<ServerConfig> getServerConfig() async {
+    await migrateLegacyUrls();
     final laravelUrl = await getSetting(_keyLaravelUrl);
     final rustUrl = await getSetting(_keyRustUrl);
     final defaults = ServerConfig.defaults();
 
+    final cleanLaravel = ServerConfig.sanitizeUrl(laravelUrl ?? '');
+    final cleanRust = ServerConfig.sanitizeUrl(rustUrl ?? '');
+
     return ServerConfig(
       laravelBaseUrl:
-          (laravelUrl != null && laravelUrl.trim().isNotEmpty)
-              ? laravelUrl
-              : defaults.laravelBaseUrl,
-      rustBaseUrl: rustUrl ?? defaults.rustBaseUrl,
+          cleanLaravel.isNotEmpty ? cleanLaravel : defaults.laravelBaseUrl,
+      rustBaseUrl: cleanRust.isNotEmpty ? cleanRust : defaults.rustBaseUrl,
     );
   }
 

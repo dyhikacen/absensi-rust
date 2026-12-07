@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:mobile_flutter/main.dart';
 import 'package:mobile_flutter/models/cached_student.dart';
@@ -10,28 +11,83 @@ import 'package:mobile_flutter/services/api_service.dart';
 import 'package:mobile_flutter/utils/time_helper.dart';
 
 void main() {
-  testWidgets('Login screen renders monochrome petugas form and server settings toggle', (WidgetTester tester) async {
-    final apiService = ApiService(
-      client: MockClient((_) async => http.Response('{}', 200)),
+  testWidgets(
+    'Login screen stays clean by default and opens hidden server settings on gear tap or 5x header tap',
+    (WidgetTester tester) async {
+      final apiService = ApiService(
+        client: MockClient((_) async => http.Response('{}', 200)),
+      );
+
+      await tester.pumpWidget(
+        AbsensiQrPetugasApp(
+          initialAuthenticated: false,
+          initialServerConfig: ServerConfig.defaults(),
+          apiService: apiService,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Absensi QR Sekolah & Pondok'), findsOneWidget);
+      expect(find.text('MASUK'), findsOneWidget);
+      expect(find.text('Base URL Laravel'), findsNothing);
+      expect(find.text('Pengaturan URL Server API'), findsNothing);
+
+      // Tap subtle gear icon -> opens advanced settings dialog
+      await tester.tap(find.byKey(const Key('advanced_server_settings_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pengaturan Server (Lanjutan)'), findsOneWidget);
+      expect(find.text('Base URL Laravel'), findsOneWidget);
+      expect(find.text('Base URL Rust Engine'), findsOneWidget);
+      expect(find.text('Reset ke Produksi'), findsOneWidget);
+
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pengaturan Server (Lanjutan)'), findsNothing);
+
+      // Tap header 5 times -> also opens advanced settings dialog
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(find.text('Absensi QR Sekolah & Pondok'));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Pengaturan Server (Lanjutan)'), findsOneWidget);
+    },
+  );
+
+  test('ServerConfig defaults to production HTTPS and sanitizes trailing slashes', () {
+    final defaults = ServerConfig.defaults();
+    expect(
+      defaults.normalizedLaravelBaseUrl,
+      'https://absensi.satrio-portofolio.online',
+    );
+    expect(
+      defaults.effectiveScanBaseUrl,
+      'https://absensi.satrio-portofolio.online',
     );
 
-    await tester.pumpWidget(
-      AbsensiQrPetugasApp(
-        initialAuthenticated: false,
-        initialServerConfig: ServerConfig.defaults(),
-        apiService: apiService,
-      ),
+    expect(
+      ServerConfig.sanitizeUrl('  https://absensi.satrio-portofolio.online///  '),
+      'https://absensi.satrio-portofolio.online',
     );
-    await tester.pumpAndSettle();
 
-    expect(find.text('Absensi QR Sekolah & Pondok'), findsOneWidget);
-    expect(find.text('MASUK'), findsOneWidget);
-    expect(find.text('Pengaturan URL Server API'), findsOneWidget);
+    final uri = ServerConfig.buildEndpointUri(
+      'https://absensi.satrio-portofolio.online///',
+      '/api/v1/scan',
+    );
+    expect(uri.toString(), 'https://absensi.satrio-portofolio.online/api/v1/scan');
+  });
 
-    await tester.tap(find.text('Pengaturan URL Server API'));
-    await tester.pumpAndSettle();
-    expect(find.text('URL Server Utama (Laravel / Nginx)'), findsOneWidget);
-    expect(find.text('URL Engine Rust (Opsional)'), findsOneWidget);
+  test('ServerConfig detects legacy local URLs for auto-migration', () {
+    expect(ServerConfig.isLegacyLocalUrl('http://10.0.2.2'), isTrue);
+    expect(ServerConfig.isLegacyLocalUrl('http://10.0.2.2:3000'), isTrue);
+    expect(ServerConfig.isLegacyLocalUrl('http://192.168.1.10:8000'), isTrue);
+    expect(ServerConfig.isLegacyLocalUrl('http://127.0.0.1:3000'), isTrue);
+    expect(ServerConfig.isLegacyLocalUrl('http://localhost:8000'), isTrue);
+    expect(ServerConfig.isLegacyLocalUrl('https://staging.example.com:8000'), isTrue);
+    expect(
+      ServerConfig.isLegacyLocalUrl('https://absensi.satrio-portofolio.online'),
+      isFalse,
+    );
   });
 
   test('TimeHelper evaluates late threshold accurately', () {
@@ -40,21 +96,6 @@ void main() {
 
     expect(TimeHelper.isLate(onTime, '07:00:00'), isFalse);
     expect(TimeHelper.isLate(lateOneSec, '07:00:00'), isTrue);
-  });
-
-  test('ServerConfig resolves Nginx fallback vs explicit Rust URL', () {
-    const separated = ServerConfig(
-      laravelBaseUrl: 'http://192.168.1.10:8000/',
-      rustBaseUrl: 'http://192.168.1.10:3000/',
-    );
-    expect(separated.normalizedLaravelBaseUrl, 'http://192.168.1.10:8000');
-    expect(separated.effectiveScanBaseUrl, 'http://192.168.1.10:3000');
-
-    const nginx = ServerConfig(
-      laravelBaseUrl: 'https://absensi.sekolah.sch.id/',
-      rustBaseUrl: '',
-    );
-    expect(nginx.effectiveScanBaseUrl, 'https://absensi.sekolah.sch.id');
   });
 
   test('ScanResult maps 200, 403 suspended, and 409 already recorded', () {

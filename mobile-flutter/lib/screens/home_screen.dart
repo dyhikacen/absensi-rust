@@ -42,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _apiService = widget.apiService ?? ApiService();
+    _apiService = widget.apiService ?? ApiService.instance;
     if (widget.initialNotice != null) {
       _bannerMessage = widget.initialNotice;
       _bannerIsError = true;
@@ -244,7 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openScanner() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => const ScannerScreen(),
+        builder: (_) => ScannerScreen(apiService: _apiService),
       ),
     );
     await _refreshLocalStats();
