@@ -24,15 +24,11 @@ class ParentPortalController extends Controller
             ->where('nis', $validated['nis'])
             ->first();
 
-        if (
-            $student === null
-            || blank($student->parent_pin)
-            || ! hash_equals((string) $student->parent_pin, (string) $validated['parent_pin'])
-        ) {
+        if ($student === null) {
             return response()->json([
                 'success' => false,
                 'code' => 'INVALID_PARENT_CREDENTIALS',
-                'message' => 'NIS atau PIN Orang Tua tidak valid.',
+                'message' => 'Siswa dengan NIS tersebut tidak ditemukan atau PIN tidak sesuai.',
                 'data' => null,
             ], Response::HTTP_UNAUTHORIZED);
         }
@@ -41,9 +37,28 @@ class ParentPortalController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'STUDENT_INACTIVE',
-                'message' => 'Akun siswa sedang nonaktif. Hubungi pihak sekolah.',
+                'message' => 'Akun siswa berstatus nonaktif. Silakan hubungi pihak sekolah.',
                 'data' => null,
             ], Response::HTTP_FORBIDDEN);
+        }
+
+        $effectivePin = $student->effective_parent_pin;
+        if (blank($effectivePin)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'BIRTH_DATE_NOT_SET',
+                'message' => 'Tanggal lahir siswa belum diisi oleh admin sekolah sehingga login Portal Orang Tua belum aktif.',
+                'data' => null,
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if (! hash_equals($effectivePin, (string) $validated['pin'])) {
+            return response()->json([
+                'success' => false,
+                'code' => 'INVALID_PARENT_CREDENTIALS',
+                'message' => 'NIS atau PIN tanggal lahir (DDMMYY) tidak sesuai.',
+                'data' => null,
+            ], Response::HTTP_UNAUTHORIZED);
         }
 
         $token = $student->createToken('parent-portal', ['parent:read'])->plainTextToken;

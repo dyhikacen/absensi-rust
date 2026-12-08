@@ -428,6 +428,7 @@ class ApiService {
   }) async {
     await _localDb.saveServerConfig(config);
 
+    final sanitizedPin = parentPin.replaceAll(RegExp(r'\D'), '');
     final uri = ServerConfig.buildEndpointUri(
       config.normalizedLaravelBaseUrl,
       '/api/v1/parent/login',
@@ -443,7 +444,7 @@ class ApiService {
             },
             body: jsonEncode({
               'nis': nis.trim(),
-              'parent_pin': parentPin.trim(),
+              'pin': sanitizedPin,
             }),
           )
           .timeout(_receiveTimeout),

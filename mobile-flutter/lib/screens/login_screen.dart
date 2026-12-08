@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_theme.dart';
@@ -317,17 +316,19 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submitParentLogin() async {
+    final sanitizedPin = _parentPinController.text.replaceAll(RegExp(r'\D'), '');
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
-      _loadingStepText = 'Memverifikasi NIS & PIN...';
+      _loadingStepText = 'Memverifikasi NIS & Tanggal Lahir...';
     });
 
     try {
       await _apiService.parentLogin(
         config: _serverConfig,
         nis: _nisController.text.trim(),
-        parentPin: _parentPinController.text.trim(),
+        parentPin: sanitizedPin,
       );
 
       if (!mounted) {
@@ -417,7 +418,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   isParentMode
-                                      ? 'Masuk menggunakan NIS siswa dan PIN akses 6 digit untuk memantau kehadiran anak.'
+                                      ? 'Masuk menggunakan NIS siswa dan tanggal lahir anak (6 digit DDMMYY) untuk memantau kehadiran.'
                                       : 'Masuk untuk mulai memindai kartu pelajar dan menyinkronkan data offline.',
                                   style: const TextStyle(
                                     fontSize: 13,
@@ -530,16 +531,16 @@ class _LoginScreenState extends State<LoginScreen> {
                               controller: _parentPinController,
                               obscureText: _obscurePin,
                               keyboardType: TextInputType.number,
-                              maxLength: 6,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
+                              maxLength: 10,
                               textInputAction: TextInputAction.done,
                               onFieldSubmitted: (_) =>
                                   _isLoading ? null : _submit(),
                               decoration: InputDecoration(
-                                labelText: 'PIN Akses (6 Digit)',
-                                hintText: '6 digit angka dari sekolah',
+                                labelText: 'Tanggal Lahir Anak (DDMMYY)',
+                                hintText: '170807',
+                                helperText:
+                                    'Masukkan 6 digit tanggal lahir anak. Contoh: 170807 untuk 17 Agustus 2007',
+                                helperMaxLines: 2,
                                 counterText: '',
                                 suffixIcon: SizedBox(
                                   height: 48,
@@ -560,9 +561,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               validator: (value) {
-                                final trimmed = value?.trim() ?? '';
-                                if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
-                                  return 'PIN akses harus tepat 6 digit angka.';
+                                final digitsOnly = (value ?? '')
+                                    .replaceAll(RegExp(r'\D'), '');
+                                if (!RegExp(r'^\d{6}$').hasMatch(digitsOnly)) {
+                                  return 'Masukkan tepat 6 digit angka tanggal lahir (DDMMYY).';
                                 }
                                 return null;
                               },

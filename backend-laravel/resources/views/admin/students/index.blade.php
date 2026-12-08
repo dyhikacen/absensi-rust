@@ -10,6 +10,10 @@
             <p class="mt-1 text-sm text-[#334155]">Kelola data siswa reguler/pondok, status skorsing, reset token QR, dan cetak kartu.</p>
         </div>
         <div class="flex flex-wrap gap-2">
+            <a href="{{ route('admin.students.import') }}"
+               class="inline-flex min-h-[44px] items-center border border-[#CBD5E1] bg-[#FFFFFF] px-4 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC]">
+                Import CSV / Excel
+            </a>
             <a href="{{ route('admin.students.print-cards', request()->only(['q', 'class_id', 'student_type'])) }}"
                class="inline-flex min-h-[44px] items-center border border-[#CBD5E1] bg-[#FFFFFF] px-4 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC]">
                 Cetak Kartu QR
@@ -106,15 +110,27 @@
                         </td>
                         <td class="px-4 py-3">
                             <div class="flex items-center gap-2">
-                                <span class="font-mono-tabular inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-bold tracking-wider text-[#0F172A]">
-                                    {{ $student->parent_pin ?? '------' }}
-                                </span>
+                                <div>
+                                    <span class="font-mono-tabular inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-bold tracking-wider text-[#0F172A]">
+                                        {{ $student->effective_parent_pin ?? 'Belum Diisi' }}
+                                    </span>
+                                    <div class="mt-0.5 text-[10px] font-semibold uppercase text-[#334155]">
+                                        @if ($student->hasCustomParentPinOverride())
+                                            Override Kustom
+                                        @elseif ($student->birth_date !== null)
+                                            DDMMYY ({{ $student->birth_date->format('d/m/y') }})
+                                        @else
+                                            Tgl Lahir Kosong
+                                        @endif
+                                    </div>
+                                </div>
                                 <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
-                                      onsubmit="return confirm('Reset PIN Portal Orang Tua untuk ' + @js($student->full_name) + '? Sesi login wali sebelumnya akan dicabut.')">
+                                      onsubmit="return confirm('{{ $student->hasCustomParentPinOverride() ? 'Kembalikan ke DDMMYY tanggal lahir untuk ' : 'Buat PIN override acak untuk ' }}' + @js($student->full_name) + '?')">
                                     @csrf
+                                    <input type="hidden" name="mode" value="{{ $student->hasCustomParentPinOverride() ? 'default' : 'random' }}">
                                     <button type="submit"
                                             class="min-h-[44px] border border-[#CBD5E1] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]">
-                                        Reset PIN
+                                        {{ $student->hasCustomParentPinOverride() ? 'Pakai DDMMYY' : 'Override' }}
                                     </button>
                                 </form>
                             </div>

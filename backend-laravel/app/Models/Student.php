@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,6 +30,7 @@ class Student extends Model implements AuthenticatableContract
         'qr_token',
         'parent_pin',
         'full_name',
+        'birth_date',
         'student_type',
         'is_suspended',
         'suspension_reason',
@@ -52,13 +54,14 @@ class Student extends Model implements AuthenticatableContract
     protected function casts(): array
     {
         return [
+            'birth_date' => 'date',
             'is_suspended' => 'boolean',
             'is_active' => 'boolean',
         ];
     }
 
     /**
-     * Automatically generate secure random qr_token & parent_pin when creating a student if empty.
+     * Automatically generate secure random qr_token when creating a student if empty.
      */
     protected static function booted(): void
     {
@@ -66,19 +69,48 @@ class Student extends Model implements AuthenticatableContract
             if (blank($student->qr_token)) {
                 $student->qr_token = bin2hex(random_bytes(16));
             }
-
-            if (blank($student->parent_pin)) {
-                $student->parent_pin = self::generateParentPin();
-            }
         });
     }
 
     /**
-     * Generate a cryptographically random 6-digit numeric parent portal PIN.
+     * Compute the effective 6-digit parent login PIN:
+     * uses explicit admin override `parent_pin` when set, otherwise falls back to birth_date in `DDMMYY`.
+     */
+    public function getEffectiveParentPinAttribute(): ?string
+    {
+        if (filled($this->parent_pin)) {
+            return (string) $this->parent_pin;
+        }
+
+        if ($this->birth_date === null) {
+            return null;
+        }
+
+        return Carbon::parse($this->birth_date)->format('dmy');
+    }
+
+    public function hasCustomParentPinOverride(): bool
+    {
+        return filled($this->parent_pin);
+    }
+
+    /**
+     * Generate a cryptographically random 6-digit numeric parent portal override PIN.
      */
     public static function generateParentPin(): string
     {
         return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Clear any custom parent PIN override (reverting back to birth_date DDMMYY) and revoke active parent tokens.
+     */
+    public function clearParentPinOverride(): void
+    {
+        $this->parent_pin = null;
+        $this->save();
+
+        $this->tokens()->delete();
     }
 
     /**

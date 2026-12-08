@@ -242,15 +242,23 @@ void main() {
 
       expect(find.byKey(const Key('parent_nis_field')), findsOneWidget);
       expect(find.byKey(const Key('parent_pin_field')), findsOneWidget);
+      expect(find.text('Tanggal Lahir Anak (DDMMYY)'), findsOneWidget);
+      expect(
+        find.text(
+          'Masukkan 6 digit tanggal lahir anak. Contoh: 170807 untuk 17 Agustus 2007',
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('staff_email_field')), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('parent_nis_field')),
         '2026001',
       );
+      // Menguji sanitasi otomatis karakter pemisah `/` menjadi 6 digit murni
       await tester.enterText(
         find.byKey(const Key('parent_pin_field')),
-        '048291',
+        '17/08/07',
       );
 
       await tester.tap(find.byKey(const Key('login_submit_button')));
@@ -261,7 +269,7 @@ void main() {
         'https://absensi.satrio-portofolio.online/api/v1/parent/login',
       );
       expect(capturedLoginBody?['nis'], '2026001');
-      expect(capturedLoginBody?['parent_pin'], '048291');
+      expect(capturedLoginBody?['pin'], '170807');
       expect(capturedAuthHeader, 'Bearer parent-sanctum-token-001');
 
       expect(await sessionPrefs.getActiveRole(), AppUserRole.parent);

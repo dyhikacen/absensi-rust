@@ -84,6 +84,7 @@ class DatabaseSeeder extends Seeder
                     'class_id' => $classXA->id,
                     'qr_token' => 'TEST_QR_PONDOK_01',
                     'full_name' => 'Ahmad Fauzi',
+                    'birth_date' => '2007-08-17',
                     'student_type' => 'pondok',
                     'is_suspended' => false,
                     'suspension_reason' => null,
@@ -97,6 +98,7 @@ class DatabaseSeeder extends Seeder
                     'class_id' => $classXA->id,
                     'qr_token' => 'TEST_QR_REGULER_02',
                     'full_name' => 'Siti Aminah',
+                    'birth_date' => '2008-05-12',
                     'student_type' => 'reguler',
                     'is_suspended' => false,
                     'suspension_reason' => null,
@@ -110,6 +112,7 @@ class DatabaseSeeder extends Seeder
                     'class_id' => $classXIA1->id,
                     'qr_token' => 'TEST_QR_SKORSING_03',
                     'full_name' => 'Budi Santoso',
+                    'birth_date' => '2007-11-03',
                     'student_type' => 'reguler',
                     'is_suspended' => true,
                     'suspension_reason' => 'Masa skorsing 3 hari',
@@ -123,6 +126,7 @@ class DatabaseSeeder extends Seeder
                     'class_id' => $classXIA1->id,
                     'qr_token' => 'TEST_QR_IZIN_04',
                     'full_name' => 'Zaki Mubarak',
+                    'birth_date' => '2007-04-25',
                     'student_type' => 'pondok',
                     'is_suspended' => false,
                     'suspension_reason' => null,
@@ -161,18 +165,6 @@ class DatabaseSeeder extends Seeder
                     'client_scan_uuid' => null,
                 ]
             );
-
-            // Pastikan seluruh siswa (termasuk baris yang sudah ada sebelumnya) memiliki PIN Portal Orang Tua 6 digit.
-            Student::query()
-                ->where(function ($query): void {
-                    $query->whereNull('parent_pin')
-                        ->orWhere('parent_pin', '');
-                })
-                ->orderBy('id')
-                ->each(function (Student $student): void {
-                    $student->parent_pin = Student::generateParentPin();
-                    $student->save();
-                });
         });
     }
 }

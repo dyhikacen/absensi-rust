@@ -40,6 +40,7 @@ erDiagram
         varchar qr_token UK
         varchar parent_pin
         varchar full_name
+        date birth_date
         enum student_type
         boolean is_suspended
         varchar suspension_reason
@@ -129,8 +130,9 @@ Menyimpan data siswa reguler maupun santri pondok beserta token QR dan status sk
 | `class_id` | `BIGINT UNSIGNED` | NO | - | `FOREIGN KEY` (`classes.id`) | `ON UPDATE CASCADE ON DELETE RESTRICT` |
 | `nis` | `VARCHAR(30)` | NO | - | `UNIQUE` (`uq_students_nis`), composite `INDEX` (`idx_students_nis_parent_pin`) | Nomor Induk Siswa |
 | `qr_token` | `VARCHAR(64)` | NO | - | `UNIQUE` (`uq_students_qr_token`) | Payload unik pada kartu QR siswa (bukan ID urut) |
-| `parent_pin` | `VARCHAR(6)` | YES | `NULL` | composite `INDEX` (`idx_students_nis_parent_pin`) | PIN 6 digit numerik akses Portal Orang Tua / Wali (auto-generate saat create/backfill) |
+| `parent_pin` | `VARCHAR(6)` | YES | `NULL` | composite `INDEX` (`idx_students_nis_parent_pin`) | PIN override kustom 6 digit dari admin (`NULL` = otomatis memakai `birth_date` format `DDMMYY`) |
 | `full_name` | `VARCHAR(150)` | NO | - | - | Nama lengkap siswa |
+| `birth_date` | `DATE` | YES | `NULL` | - | Tanggal lahir siswa (dasar kredensial default Portal Orang Tua format `DDMMYY`) |
 | `student_type` | `ENUM('reguler','pondok')` | NO | `'reguler'` | `INDEX` (`idx_students_type`) | Kategori siswa reguler atau santri pondok |
 | `is_suspended` | `TINYINT(1)` | NO | `0` | `INDEX` (`idx_students_is_suspended`) | `1` jika siswa sedang diskors (`DENIED_SUSPENDED` saat scan) |
 | `suspension_reason` | `VARCHAR(255)` | YES | `NULL` | - | Alasan skorsing yang ditampilkan ke petugas piket |

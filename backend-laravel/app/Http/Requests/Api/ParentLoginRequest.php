@@ -13,9 +13,19 @@ class ParentLoginRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $rawNis = $this->input('nis');
+        $rawPin = $this->input('pin') ?? $this->input('parent_pin');
+
+        $normalizedPin = null;
+        if (is_scalar($rawPin)) {
+            $normalizedPin = preg_replace('/\D+/', '', trim((string) $rawPin)) ?? '';
+        } elseif ($rawPin !== null) {
+            $normalizedPin = $rawPin;
+        }
+
         $this->merge([
-            'nis' => is_scalar($this->input('nis')) ? trim((string) $this->input('nis')) : $this->input('nis'),
-            'parent_pin' => is_scalar($this->input('parent_pin')) ? trim((string) $this->input('parent_pin')) : $this->input('parent_pin'),
+            'nis' => is_scalar($rawNis) ? trim((string) $rawNis) : $rawNis,
+            'pin' => $normalizedPin,
         ]);
     }
 
@@ -26,7 +36,7 @@ class ParentLoginRequest extends FormRequest
     {
         return [
             'nis' => ['required', 'string', 'max:30'],
-            'parent_pin' => ['required', 'string', 'digits:6'],
+            'pin' => ['required', 'string', 'digits:6'],
         ];
     }
 
@@ -37,8 +47,8 @@ class ParentLoginRequest extends FormRequest
     {
         return [
             'nis.required' => 'Nomor Induk Siswa (NIS) wajib diisi.',
-            'parent_pin.required' => 'PIN Orang Tua wajib diisi.',
-            'parent_pin.digits' => 'PIN Orang Tua harus berupa tepat 6 digit angka.',
+            'pin.required' => 'PIN tanggal lahir (6 digit DDMMYY) wajib diisi.',
+            'pin.digits' => 'PIN akses harus berupa tepat 6 digit angka (DDMMYY).',
         ];
     }
 }

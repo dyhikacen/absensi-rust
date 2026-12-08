@@ -91,21 +91,66 @@
             </dl>
 
             <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
-                <div>
-                    <span class="block text-xs text-[#334155]">PIN Portal Orang Tua (Login Wali bersama NIS)</span>
-                    <span class="font-mono-tabular mt-0.5 inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-base font-bold tracking-widest text-[#0F172A]">
-                        {{ $student->parent_pin ?? 'Belum Diatur' }}
-                    </span>
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div>
+                            <span class="block text-xs text-[#334155]">Tanggal Lahir Siswa</span>
+                            <span class="font-mono-tabular mt-0.5 inline-block text-sm font-semibold text-[#0F172A]">
+                                {{ $student->birth_date ? $student->birth_date->format('d/m/Y') . ' (' . $student->birth_date->format('Y-m-d') . ')' : 'Belum diisi' }}
+                            </span>
+                        </div>
+                        <div>
+                            <span class="block text-xs text-[#334155]">PIN Login Wali Aktif (bersama NIS)</span>
+                            <div class="mt-0.5 flex flex-wrap items-center gap-2">
+                                <span class="font-mono-tabular inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-base font-bold tracking-widest text-[#0F172A]">
+                                    {{ $student->effective_parent_pin ?? 'Belum Aktif' }}
+                                </span>
+                                @if ($student->hasCustomParentPinOverride())
+                                    <span class="inline-block border border-[#0F172A] bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#0F172A]">
+                                        Override Kustom
+                                    </span>
+                                @elseif ($student->birth_date !== null)
+                                    <span class="inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-semibold uppercase text-[#334155]">
+                                        Default DDMMYY
+                                    </span>
+                                @else
+                                    <span class="inline-block border border-[#DC2626] bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-semibold text-[#991B1B]">
+                                        Lengkapi Tanggal Lahir
+                                    </span>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
-                      onsubmit="return confirm('Reset PIN Portal Orang Tua untuk ' + @js($student->full_name) + '? Sesi login wali sebelumnya akan dicabut.')">
-                    @csrf
-                    <input type="hidden" name="redirect_to" value="stats">
-                    <button type="submit"
-                            class="min-h-[44px] border border-[#CBD5E1] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]">
-                        Reset PIN Orang Tua
-                    </button>
-                </form>
+
+                <div class="flex flex-wrap gap-2">
+                    <a href="{{ route('admin.students.edit', $student) }}"
+                       class="inline-flex min-h-[44px] items-center border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]">
+                        Edit Tgl Lahir / PIN
+                    </a>
+                    @if ($student->hasCustomParentPinOverride())
+                        <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
+                              onsubmit="return confirm('Hapus override kustom dan kembalikan PIN ' + @js($student->full_name) + ' ke tanggal lahir DDMMYY?')">
+                            @csrf
+                            <input type="hidden" name="redirect_to" value="stats">
+                            <input type="hidden" name="mode" value="default">
+                            <button type="submit"
+                                    class="min-h-[44px] border border-[#0F172A] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]">
+                                Pakai DDMMYY
+                            </button>
+                        </form>
+                    @endif
+                    <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
+                          onsubmit="return confirm('Buat PIN override acak baru untuk ' + @js($student->full_name) + '? Sesi login wali sebelumnya akan dicabut.')">
+                        @csrf
+                        <input type="hidden" name="redirect_to" value="stats">
+                        <input type="hidden" name="mode" value="random">
+                        <button type="submit"
+                                class="min-h-[44px] border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC]">
+                            Override Acak
+                        </button>
+                    </form>
+                </div>
             </div>
 
             @if ($student->is_suspended && $student->suspension_reason)

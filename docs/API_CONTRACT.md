@@ -395,7 +395,7 @@ Endpoint `/api/v1/parent/*` menggunakan token **Laravel Sanctum** (`personal_acc
 ---
 
 ### 4.1 `POST /api/v1/parent/login` (`backend-laravel`)
-Autentikasi orang tua/wali menggunakan kombinasi `nis` dan `parent_pin` 6 digit siswa aktif untuk memperoleh token akses Sanctum.
+Autentikasi orang tua/wali menggunakan kombinasi `nis` dan `pin` 6 digit (default tanggal lahir `DDMMYY`, misal `2007-08-17` menjadi `170807`, atau PIN override `parent_pin` dari admin) untuk memperoleh token akses Sanctum.
 
 **Headers**: `Accept: application/json`, `Content-Type: application/json`
 
@@ -405,11 +405,11 @@ Autentikasi orang tua/wali menggunakan kombinasi `nis` dan `parent_pin` 6 digit 
 ```json
 {
   "nis": "2026001",
-  "parent_pin": "482910"
+  "pin": "170807"
 }
 ```
 - `nis`: string, required, max 30.
-- `parent_pin`: string/numeric, required, tepat 6 digit (`digits:6`).
+- `pin` (alias kompatibel: `parent_pin`): string/numeric, required, tepat 6 digit setelah karakter non-angka (`/` atau `-`) dibersihkan (`17/08/07` -> `170807`).
 
 **Response `200 OK`**:
 ```json
@@ -432,9 +432,10 @@ Autentikasi orang tua/wali menggunakan kombinasi `nis` dan `parent_pin` 6 digit 
 ```
 
 **Error Responses**:
-- `401 Unauthorized` (`INVALID_PARENT_CREDENTIALS`): Kombinasi NIS dan PIN tidak cocok atau `parent_pin` belum diatur.
+- `401 Unauthorized` (`INVALID_PARENT_CREDENTIALS`): Siswa dengan `nis` tidak ditemukan atau kombinasi `pin` (`DDMMYY` / override) tidak sesuai.
 - `403 Forbidden` (`STUDENT_INACTIVE`): Siswa berstatus `is_active = false` (lulus/pindah/keluar).
-- `422 Unprocessable Entity` (`VALIDATION_ERROR`): `nis` kosong atau `parent_pin` bukan 6 digit.
+- `422 Unprocessable Entity` (`BIRTH_DATE_NOT_SET`): Tanggal lahir (`birth_date`) siswa belum diisi admin dan tidak ada `parent_pin` override.
+- `422 Unprocessable Entity` (`VALIDATION_ERROR`): `nis` kosong atau `pin` bukan 6 digit angka.
 - `429 Too Many Requests`: Melebihi batas rate limiter percobaan login.
 
 ---

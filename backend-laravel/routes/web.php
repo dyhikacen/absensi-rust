@@ -46,6 +46,9 @@ Route::prefix('admin')
         Route::get('/students', [StudentController::class, 'index'])->name('students.index');
         Route::get('/students/create', [StudentController::class, 'create'])->name('students.create');
         Route::post('/students', [StudentController::class, 'store'])->name('students.store');
+        Route::get('/students/import', [StudentController::class, 'importForm'])->name('students.import');
+        Route::post('/students/import', [StudentController::class, 'importStore'])->name('students.import.store');
+        Route::get('/students/import/template', [StudentController::class, 'importTemplate'])->name('students.import.template');
         Route::get('/students/print-cards', [StudentController::class, 'printCards'])->name('students.print-cards');
         Route::get('/students/{student}/edit', [StudentController::class, 'edit'])->name('students.edit');
         Route::put('/students/{student}', [StudentController::class, 'update'])->name('students.update');

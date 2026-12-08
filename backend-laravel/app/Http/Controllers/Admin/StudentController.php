@@ -3,17 +3,20 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Web\ImportStudentsRequest;
 use App\Http\Requests\Web\StoreStudentRequest;
 use App\Http\Requests\Web\ToggleSuspensionRequest;
 use App\Http\Requests\Web\UpdateStudentRequest;
 use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Services\StudentAttendanceSummaryService;
+use App\Services\StudentImportService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class StudentController extends Controller
@@ -51,9 +54,13 @@ class StudentController extends Controller
 
         $student = Student::query()->create($validated);
 
+        $pinInfo = $student->effective_parent_pin !== null
+            ? " PIN Portal Orang Tua aktif: {$student->effective_parent_pin}."
+            : ' Lengkapi tanggal lahir agar PIN DDMMYY orang tua aktif.';
+
         return redirect()
             ->route('admin.students.index')
-            ->with('status', "Siswa {$student->full_name} berhasil ditambahkan dengan QR Token dan PIN Orang Tua otomatis ({$student->parent_pin}).");
+            ->with('status', "Siswa {$student->full_name} berhasil ditambahkan dengan QR Token otomatis.{$pinInfo}");
     }
 
     public function edit(Student $student): View
@@ -72,6 +79,9 @@ class StudentController extends Controller
         $validated['is_active'] = (bool) ($validated['is_active'] ?? false);
 
         $student->update($validated);
+        if ($student->wasChanged(['birth_date', 'parent_pin'])) {
+            $student->tokens()->delete();
+        }
 
         return redirect()
             ->route('admin.students.index')
@@ -118,14 +128,69 @@ class StudentController extends Controller
 
     public function resetParentPin(Request $request, Student $student): RedirectResponse
     {
-        $newPin = $student->regenerateParentPin();
+        $mode = (string) $request->input('mode', $student->hasCustomParentPinOverride() ? 'default' : 'random');
+
+        if ($mode === 'default') {
+            $student->clearParentPinOverride();
+            $effectivePin = $student->effective_parent_pin;
+            $statusMessage = $effectivePin !== null
+                ? "PIN Portal Orang Tua {$student->full_name} dikembalikan ke tanggal lahir (DDMMYY): {$effectivePin}."
+                : "Override PIN kustom {$student->full_name} dihapus (lengkapi tanggal lahir agar PIN DDMMYY aktif).";
+        } else {
+            $newPin = $student->regenerateParentPin();
+            $statusMessage = "PIN Override kustom baru untuk {$student->full_name} berhasil dibuat: {$newPin}";
+        }
 
         $redirectUrl = $request->input('redirect_to') === 'stats'
             ? route('admin.students.stats', $student)
             : route('admin.students.index');
 
-        return redirect($redirectUrl)
-            ->with('status', "PIN Portal Orang Tua baru untuk {$student->full_name} berhasil dibuat: {$newPin}");
+        return redirect($redirectUrl)->with('status', $statusMessage);
+    }
+
+    public function importForm(): View
+    {
+        return view('admin.students.import');
+    }
+
+    public function importTemplate(): StreamedResponse
+    {
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="template-import-siswa.csv"',
+        ];
+
+        return response()->streamDownload(function (): void {
+            $handle = fopen('php://output', 'w');
+            if ($handle === false) {
+                return;
+            }
+
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, ['nis', 'nama_lengkap', 'kelas', 'tipe_siswa', 'tanggal_lahir', 'parent_pin', 'aktif']);
+            fputcsv($handle, ['2026101', 'Contoh Siswa Reguler', 'X-A', 'reguler', '2007-08-17', '', '1']);
+            fputcsv($handle, ['2026102', 'Contoh Santri Pondok', 'XI-IPA-1', 'pondok', '17/08/2008', '', '1']);
+            fclose($handle);
+        }, 'template-import-siswa.csv', $headers);
+    }
+
+    public function importStore(ImportStudentsRequest $request, StudentImportService $importService): RedirectResponse
+    {
+        $file = $request->file('file');
+        $extension = $file->getClientOriginalExtension();
+        $result = $importService->importFile($file->getRealPath(), $extension);
+
+        $summary = "Import selesai: {$result['created']} siswa baru, {$result['updated']} diperbarui, {$result['skipped']} dilewati.";
+
+        $redirect = redirect()->route('admin.students.index')->with('status', $summary);
+        if (! empty($result['errors'])) {
+            return redirect()
+                ->route('admin.students.import')
+                ->with('status', $summary)
+                ->with('import_errors', $result['errors']);
+        }
+
+        return $redirect;
     }
 
     public function card(Student $student): View

@@ -40,6 +40,25 @@
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
+                    <label for="birth_date" class="mb-1.5 block text-sm font-medium text-[#0F172A]">Tanggal Lahir</label>
+                    <input id="birth_date" name="birth_date" type="date"
+                           value="{{ old('birth_date', $student?->birth_date?->format('Y-m-d')) }}"
+                           class="font-mono-tabular min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
+                    <p class="mt-1 text-xs text-[#334155]">Menjadi PIN default login wali format 6 digit <code class="font-mono-tabular">DDMMYY</code> (misal 2007-08-17 menjadi <code class="font-mono-tabular">170807</code>).</p>
+                </div>
+
+                <div>
+                    <label for="parent_pin" class="mb-1.5 block text-sm font-medium text-[#0F172A]">PIN Override Wali (Opsional)</label>
+                    <input id="parent_pin" name="parent_pin" type="text" inputmode="numeric" maxlength="6" pattern="\d{6}"
+                           value="{{ old('parent_pin', $student?->parent_pin) }}"
+                           placeholder="Kosongkan untuk pakai DDMMYY"
+                           class="font-mono-tabular min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
+                    <p class="mt-1 text-xs text-[#334155]">Isi 6 digit angka hanya jika admin ingin menimpa PIN tanggal lahir.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
                     <label for="class_id" class="mb-1.5 block text-sm font-medium text-[#0F172A]">Kelas</label>
                     <select id="class_id" name="class_id" required
                             class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
