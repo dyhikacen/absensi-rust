@@ -2,14 +2,21 @@
 
 namespace App\Models;
 
+use Illuminate\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Laravel\Sanctum\HasApiTokens;
 
-class Student extends Model
+class Student extends Model implements AuthenticatableContract
 {
+    use Authenticatable;
+    use HasApiTokens;
     use HasFactory;
+
+    protected $table = 'students';
 
     /**
      * The attributes that are mass assignable.
@@ -20,11 +27,21 @@ class Student extends Model
         'class_id',
         'nis',
         'qr_token',
+        'parent_pin',
         'full_name',
         'student_type',
         'is_suspended',
         'suspension_reason',
         'is_active',
+    ];
+
+    /**
+     * Attributes hidden from generic model serialization.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'parent_pin',
     ];
 
     /**
@@ -41,7 +58,7 @@ class Student extends Model
     }
 
     /**
-     * Automatically generate a secure random qr_token when creating a student if empty.
+     * Automatically generate secure random qr_token & parent_pin when creating a student if empty.
      */
     protected static function booted(): void
     {
@@ -49,7 +66,19 @@ class Student extends Model
             if (blank($student->qr_token)) {
                 $student->qr_token = bin2hex(random_bytes(16));
             }
+
+            if (blank($student->parent_pin)) {
+                $student->parent_pin = self::generateParentPin();
+            }
         });
+    }
+
+    /**
+     * Generate a cryptographically random 6-digit numeric parent portal PIN.
+     */
+    public static function generateParentPin(): string
+    {
+        return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -61,6 +90,19 @@ class Student extends Model
         $this->save();
 
         return $this->qr_token;
+    }
+
+    /**
+     * Regenerate the student's 6-digit parent PIN and revoke any previously issued parent tokens.
+     */
+    public function regenerateParentPin(): string
+    {
+        $this->parent_pin = self::generateParentPin();
+        $this->save();
+
+        $this->tokens()->delete();
+
+        return $this->parent_pin;
     }
 
     /**

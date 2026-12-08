@@ -13,7 +13,7 @@ Dokumen ini merupakan **Single Source of Truth** seluruh antarmuka JSON API anta
 
 ### 1.2 Format Envelope Response Standar
 Seluruh endpoint mengembalikan struktur JSON terprediksi tanpa membocorkan stack trace atau detail SQL internal:
-- **Endpoint Auth & Cache Laravel (`/api/v1/auth/*`, `/api/v1/students/*`)**:
+- **Endpoint Auth, Cache, & Portal Orang Tua Laravel (`/api/v1/auth/*`, `/api/v1/students/*`, `/api/v1/parent/*`)**:
 ```json
 {
   "success": true,
@@ -385,3 +385,144 @@ Setiap item dengan `client_scan_uuid` yang sudah tersimpan sebelumnya dilewati (
 - `401 Unauthorized` (`UNAUTHORIZED`): Token JWT tidak valid / kedaluwarsa.
 - `403 Forbidden` (`FORBIDDEN_ROLE`): Role bukan `petugas` / `admin`.
 - `422 Unprocessable Entity` (`BATCH_SIZE_EXCEEDED` / `EMPTY_BATCH`): Jumlah `items` kosong (`0`) atau melebihi `MAX_BATCH_SIZE` (`500`).
+
+---
+
+## 4. Spesifikasi Endpoint Portal Orang Tua / Wali (`backend-laravel` + Sanctum)
+
+Endpoint `/api/v1/parent/*` menggunakan token **Laravel Sanctum** (`personal_access_tokens`) berrelasi langsung ke model `Student` dengan ability `parent:read`. Untuk mencegah kerentanan **IDOR** (*Insecure Direct Object Reference*), seluruh endpoint terproteksi mengambil identitas siswa secara eksklusif dari token terautentikasi (`$request->user()`), bukan dari parameter `student_id` atau `nis` di query string/body.
+
+---
+
+### 4.1 `POST /api/v1/parent/login` (`backend-laravel`)
+Autentikasi orang tua/wali menggunakan kombinasi `nis` dan `parent_pin` 6 digit siswa aktif untuk memperoleh token akses Sanctum.
+
+**Headers**: `Accept: application/json`, `Content-Type: application/json`
+
+**Rate Limiting**: `throttle:20,1` (maksimal 20 percobaan per menit per IP).
+
+**Request JSON**:
+```json
+{
+  "nis": "2026001",
+  "parent_pin": "482910"
+}
+```
+- `nis`: string, required, max 30.
+- `parent_pin`: string/numeric, required, tepat 6 digit (`digits:6`).
+
+**Response `200 OK`**:
+```json
+{
+  "success": true,
+  "code": "PARENT_LOGIN_SUCCESS",
+  "message": "Login Portal Orang Tua berhasil.",
+  "data": {
+    "token": "1|aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789",
+    "token_type": "Bearer",
+    "student": {
+      "id": 1,
+      "nis": "2026001",
+      "name": "Ahmad Fauzi",
+      "class_name": "X-A",
+      "student_type": "pondok"
+    }
+  }
+}
+```
+
+**Error Responses**:
+- `401 Unauthorized` (`INVALID_PARENT_CREDENTIALS`): Kombinasi NIS dan PIN tidak cocok atau `parent_pin` belum diatur.
+- `403 Forbidden` (`STUDENT_INACTIVE`): Siswa berstatus `is_active = false` (lulus/pindah/keluar).
+- `422 Unprocessable Entity` (`VALIDATION_ERROR`): `nis` kosong atau `parent_pin` bukan 6 digit.
+- `429 Too Many Requests`: Melebihi batas rate limiter percobaan login.
+
+---
+
+### 4.2 `GET /api/v1/parent/dashboard` (`backend-laravel`)
+Mengambil profil ringkas anak, status kehadiran hari ini, rekap bulanan, dan riwayat harian dalam bulan terpilih. Identitas anak diambil **secara ketat dari token Sanctum** (`$request->user()`).
+
+**Headers**: `Accept: application/json`, `Authorization: Bearer <sanctum_token>`
+
+**Query Parameters (Opsional)**:
+- `month`: integer `1..12` (default: bulan berjalan zona waktu aplikasi).
+- `year`: integer `2020..2100` (default: tahun berjalan zona waktu aplikasi).
+
+**Response `200 OK`**:
+```json
+{
+  "success": true,
+  "code": "PARENT_DASHBOARD_FETCHED",
+  "message": "Data kehadiran siswa berhasil dimuat.",
+  "data": {
+    "student": {
+      "name": "Ahmad Fauzi",
+      "nis": "2026001",
+      "class_name": "X-A",
+      "student_type": "pondok"
+    },
+    "period": {
+      "month": 12,
+      "year": 2026,
+      "start_date": "2026-12-01",
+      "end_date": "2026-12-31",
+      "late_threshold": "07:00"
+    },
+    "today": {
+      "date": "2026-12-08",
+      "status": "Terlambat",
+      "scan_time": "07:14:20",
+      "late_minutes": 14,
+      "notes": null
+    },
+    "summary": {
+      "total_recorded": 6,
+      "attendance_percentage": 83.3,
+      "hadir": 4,
+      "terlambat": 1,
+      "izin_sakit": 1,
+      "alpa": 0,
+      "total_late_minutes": 14
+    },
+    "histories": [
+      {
+        "date": "2026-12-08",
+        "day_name": "Selasa",
+        "scan_time": "07:14:20",
+        "late_minutes": 14,
+        "status": "Terlambat",
+        "method": "Scan QR Real-time",
+        "notes": null
+      }
+    ]
+  }
+}
+```
+- Nilai `today.status` yang mungkin: `"Hadir"`, `"Terlambat"`, `"Izin"`, `"Sakit"`, `"Alpa"`, atau `"Belum Scan"` (jika belum ada catatan hari ini).
+- `histories` diurutkan terbaru terlebih dahulu (`attendance_date DESC`).
+
+**Error Responses**:
+- `401 Unauthorized` (`UNAUTHORIZED`): Token Sanctum tidak dikirim / tidak valid / sudah dicabut.
+- `403 Forbidden` (`FORBIDDEN_PARENT_SCOPE`): Token tidak terikat ke model `Student`, tidak memiliki ability `parent:read`, atau siswa dinonaktifkan (`is_active = false`).
+- `422 Unprocessable Entity` (`VALIDATION_ERROR`): Parameter `month` atau `year` di luar rentang valid.
+
+---
+
+### 4.3 `POST /api/v1/parent/logout` (`backend-laravel`)
+Mencabut (*revoke*) token akses Sanctum yang sedang aktif dipakai perangkat orang tua.
+
+**Headers**: `Accept: application/json`, `Authorization: Bearer <sanctum_token>`
+
+**Response `200 OK`**:
+```json
+{
+  "success": true,
+  "code": "PARENT_LOGOUT_SUCCESS",
+  "message": "Logout Portal Orang Tua berhasil.",
+  "data": null
+}
+```
+
+**Error Responses**:
+- `401 Unauthorized` (`UNAUTHORIZED`): Token tidak valid / kedaluwarsa.
+- `403 Forbidden` (`FORBIDDEN_PARENT_SCOPE`): Token bukan token Portal Orang Tua yang aktif.

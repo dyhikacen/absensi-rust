@@ -52,6 +52,7 @@ Route::prefix('admin')
         Route::delete('/students/{student}', [StudentController::class, 'destroy'])->name('students.destroy');
         Route::patch('/students/{student}/suspend', [StudentController::class, 'toggleSuspension'])->name('students.suspend');
         Route::post('/students/{student}/reset-qr', [StudentController::class, 'resetQr'])->name('students.reset-qr');
+        Route::post('/students/{student}/reset-parent-pin', [StudentController::class, 'resetParentPin'])->name('students.reset-parent-pin');
         Route::get('/students/{student}/card', [StudentController::class, 'card'])->name('students.card');
         Route::get('/students/{student}/statistik', [StudentController::class, 'stats'])->name('students.stats');
 

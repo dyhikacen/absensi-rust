@@ -1,10 +1,13 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_theme.dart';
+import '../models/parent_portal_models.dart';
 import '../models/server_config.dart';
 import '../services/api_service.dart';
 import '../services/local_db_service.dart';
 import 'home_screen.dart';
+import 'parent_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -12,11 +15,15 @@ class LoginScreen extends StatefulWidget {
     this.initialNotice,
     this.apiService,
     this.initialServerConfig,
+    this.initialRole = AppUserRole.staff,
+    this.addingChildAccount = false,
   });
 
   final String? initialNotice;
   final ApiService? apiService;
   final ServerConfig? initialServerConfig;
+  final AppUserRole initialRole;
+  final bool addingChildAccount;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -26,12 +33,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _nisController = TextEditingController();
+  final _parentPinController = TextEditingController();
 
   late final ApiService _apiService;
   late ServerConfig _serverConfig;
+  late AppUserRole _selectedRole;
 
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _obscurePin = true;
   String? _errorMessage;
   String _loadingStepText = 'Masuk';
   int _secretTapCount = 0;
@@ -43,6 +54,8 @@ class _LoginScreenState extends State<LoginScreen> {
     _apiService = widget.apiService ?? ApiService.instance;
     _errorMessage = widget.initialNotice;
     _serverConfig = widget.initialServerConfig ?? ServerConfig.defaults();
+    _selectedRole =
+        widget.addingChildAccount ? AppUserRole.parent : widget.initialRole;
 
     if (widget.initialServerConfig == null) {
       _loadSavedServerConfig();
@@ -63,6 +76,8 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _nisController.dispose();
+    _parentPinController.dispose();
     super.dispose();
   }
 
@@ -219,11 +234,31 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  void _switchRole(AppUserRole role) {
+    if (_isLoading || _selectedRole == role) {
+      return;
+    }
+    setState(() {
+      _selectedRole = role;
+      _errorMessage = null;
+      _formKey.currentState?.reset();
+    });
+  }
+
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
 
+    if (_selectedRole == AppUserRole.parent) {
+      await _submitParentLogin();
+      return;
+    }
+
+    await _submitStaffLogin();
+  }
+
+  Future<void> _submitStaffLogin() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -281,10 +316,58 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _submitParentLogin() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _loadingStepText = 'Memverifikasi NIS & PIN...';
+    });
+
+    try {
+      await _apiService.parentLogin(
+        config: _serverConfig,
+        nis: _nisController.text.trim(),
+        parentPin: _parentPinController.text.trim(),
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => ParentDashboardScreen(apiService: _apiService),
+        ),
+        (_) => false,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _errorMessage = e.message;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadingStepText = 'Masuk';
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isParentMode = _selectedRole == AppUserRole.parent;
+
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
+      appBar: widget.addingChildAccount
+          ? AppBar(
+              title: const Text('Tambah Akun Anak'),
+            )
+          : null,
       body: SafeArea(
         child: Stack(
           children: [
@@ -308,20 +391,22 @@ class _LoginScreenState extends State<LoginScreen> {
                           GestureDetector(
                             onTap: _handleHeaderTap,
                             behavior: HitTestBehavior.opaque,
-                            child: const Column(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'PETUGAS PIKET / OSIS',
-                                  style: TextStyle(
+                                  isParentMode
+                                      ? 'PORTAL ORANG TUA / WALI'
+                                      : 'PETUGAS PIKET / OSIS',
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 1.0,
                                     color: AppTheme.slateSecondary,
                                   ),
                                 ),
-                                SizedBox(height: 6),
-                                Text(
+                                const SizedBox(height: 6),
+                                const Text(
                                   'Absensi QR Sekolah & Pondok',
                                   style: TextStyle(
                                     fontSize: 22,
@@ -329,10 +414,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                     color: AppTheme.inkPrimary,
                                   ),
                                 ),
-                                SizedBox(height: 4),
+                                const SizedBox(height: 4),
                                 Text(
-                                  'Masuk untuk mulai memindai kartu pelajar dan menyinkronkan data offline.',
-                                  style: TextStyle(
+                                  isParentMode
+                                      ? 'Masuk menggunakan NIS siswa dan PIN akses 6 digit untuk memantau kehadiran anak.'
+                                      : 'Masuk untuk mulai memindai kartu pelajar dan menyinkronkan data offline.',
+                                  style: const TextStyle(
                                     fontSize: 13,
                                     color: AppTheme.slateSecondary,
                                   ),
@@ -340,7 +427,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          if (!widget.addingChildAccount) ...[
+                            const SizedBox(height: 16),
+                            _RoleSegmentedToggle(
+                              selectedRole: _selectedRole,
+                              onChanged: _switchRole,
+                            ),
+                          ],
+                          const SizedBox(height: 18),
                           if (_errorMessage != null) ...[
                             Container(
                               padding: const EdgeInsets.all(12),
@@ -359,57 +453,124 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 16),
                           ],
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: 'Email Petugas',
-                              hintText: 'piket@sekolah.sch.id',
+                          if (!isParentMode) ...[
+                            TextFormField(
+                              key: const Key('staff_email_field'),
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Email Petugas',
+                                hintText: 'piket@sekolah.sch.id',
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty || !trimmed.contains('@')) {
+                                  return 'Masukkan alamat email yang valid.';
+                                }
+                                return null;
+                              },
                             ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty || !trimmed.contains('@')) {
-                                return 'Masukkan alamat email yang valid.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            onFieldSubmitted: (_) => _isLoading ? null : _submit(),
-                            decoration: InputDecoration(
-                              labelText: 'Password',
-                              suffixIcon: SizedBox(
-                                height: 48,
-                                width: 48,
-                                child: IconButton(
-                                  onPressed: () {
-                                    setState(() {
-                                      _obscurePassword = !_obscurePassword;
-                                    });
-                                  },
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                    color: AppTheme.slateSecondary,
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              key: const Key('staff_password_field'),
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) =>
+                                  _isLoading ? null : _submit(),
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                suffixIcon: SizedBox(
+                                  height: 48,
+                                  width: 48,
+                                  child: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _obscurePassword = !_obscurePassword;
+                                      });
+                                    },
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      color: AppTheme.slateSecondary,
+                                    ),
                                   ),
                                 ),
                               ),
+                              validator: (value) {
+                                if (value == null || value.length < 6) {
+                                  return 'Password minimal 6 karakter.';
+                                }
+                                return null;
+                              },
                             ),
-                            validator: (value) {
-                              if (value == null || value.length < 6) {
-                                return 'Password minimal 6 karakter.';
-                              }
-                              return null;
-                            },
-                          ),
+                          ] else ...[
+                            TextFormField(
+                              key: const Key('parent_nis_field'),
+                              controller: _nisController,
+                              keyboardType: TextInputType.text,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'NIS Siswa',
+                                hintText: 'Contoh: 2026001',
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
+                                  return 'Nomor Induk Siswa (NIS) wajib diisi.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              key: const Key('parent_pin_field'),
+                              controller: _parentPinController,
+                              obscureText: _obscurePin,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) =>
+                                  _isLoading ? null : _submit(),
+                              decoration: InputDecoration(
+                                labelText: 'PIN Akses (6 Digit)',
+                                hintText: '6 digit angka dari sekolah',
+                                counterText: '',
+                                suffixIcon: SizedBox(
+                                  height: 48,
+                                  width: 48,
+                                  child: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _obscurePin = !_obscurePin;
+                                      });
+                                    },
+                                    icon: Icon(
+                                      _obscurePin
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      color: AppTheme.slateSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
+                                  return 'PIN akses harus tepat 6 digit angka.';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 20),
                           ElevatedButton(
+                            key: const Key('login_submit_button'),
                             onPressed: _isLoading ? null : _submit,
                             child: _isLoading
                                 ? Row(
@@ -427,7 +588,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                       Text(_loadingStepText),
                                     ],
                                   )
-                                : const Text('MASUK'),
+                                : Text(
+                                    widget.addingChildAccount
+                                        ? 'TAMBAH & PANTAU ANAK'
+                                        : 'MASUK',
+                                  ),
                           ),
                         ],
                       ),
@@ -436,25 +601,110 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: IconButton(
-                  key: const Key('advanced_server_settings_button'),
-                  tooltip: 'Pengaturan Server (Lanjutan)',
-                  onPressed: _isLoading ? null : _openAdvancedServerDialog,
-                  icon: const Icon(
-                    Icons.settings_outlined,
-                    size: 18,
-                    color: AppTheme.borderSlate,
+            if (!widget.addingChildAccount)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    key: const Key('advanced_server_settings_button'),
+                    tooltip: 'Pengaturan Server (Lanjutan)',
+                    onPressed: _isLoading ? null : _openAdvancedServerDialog,
+                    icon: const Icon(
+                      Icons.settings_outlined,
+                      size: 18,
+                      color: AppTheme.borderSlate,
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleSegmentedToggle extends StatelessWidget {
+  const _RoleSegmentedToggle({
+    required this.selectedRole,
+    required this.onChanged,
+  });
+
+  final AppUserRole selectedRole;
+  final ValueChanged<AppUserRole> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppTheme.backgroundWhite,
+        border: Border.all(color: AppTheme.borderSlate, width: 1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SegmentItem(
+              key: const Key('role_tab_staff'),
+              label: 'Petugas Piket',
+              selected: selectedRole == AppUserRole.staff,
+              onTap: () => onChanged(AppUserRole.staff),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _SegmentItem(
+              key: const Key('role_tab_parent'),
+              label: 'Orang Tua / Wali',
+              selected: selectedRole == AppUserRole.parent,
+              onTap: () => onChanged(AppUserRole.parent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentItem extends StatelessWidget {
+  const _SegmentItem({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(3),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.inkPrimary : AppTheme.backgroundWhite,
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: selected
+                ? AppTheme.backgroundWhite
+                : AppTheme.slateSecondary,
+          ),
         ),
       ),
     );

@@ -161,6 +161,18 @@ class DatabaseSeeder extends Seeder
                     'client_scan_uuid' => null,
                 ]
             );
+
+            // Pastikan seluruh siswa (termasuk baris yang sudah ada sebelumnya) memiliki PIN Portal Orang Tua 6 digit.
+            Student::query()
+                ->where(function ($query): void {
+                    $query->whereNull('parent_pin')
+                        ->orWhere('parent_pin', '');
+                })
+                ->orderBy('id')
+                ->each(function (Student $student): void {
+                    $student->parent_pin = Student::generateParentPin();
+                    $student->save();
+                });
         });
     }
 }

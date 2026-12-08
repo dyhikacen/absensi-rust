@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
+import 'models/parent_portal_models.dart';
 import 'models/server_config.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/parent_dashboard_screen.dart';
 import 'services/api_service.dart';
 import 'services/local_db_service.dart';
 
@@ -16,22 +18,25 @@ class AbsensiQrPetugasApp extends StatelessWidget {
   const AbsensiQrPetugasApp({
     super.key,
     this.initialAuthenticated,
+    this.initialRole,
     this.initialServerConfig,
     this.apiService,
   });
 
   final bool? initialAuthenticated;
+  final AppUserRole? initialRole;
   final ServerConfig? initialServerConfig;
   final ApiService? apiService;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Absensi QR Petugas',
+      title: 'Absensi QR Sekolah & Pondok',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.build(),
       home: _AuthGate(
         initialAuthenticated: initialAuthenticated,
+        initialRole: initialRole,
         initialServerConfig: initialServerConfig,
         apiService: apiService,
       ),
@@ -42,11 +47,13 @@ class AbsensiQrPetugasApp extends StatelessWidget {
 class _AuthGate extends StatefulWidget {
   const _AuthGate({
     this.initialAuthenticated,
+    this.initialRole,
     this.initialServerConfig,
     this.apiService,
   });
 
   final bool? initialAuthenticated;
+  final AppUserRole? initialRole;
   final ServerConfig? initialServerConfig;
   final ApiService? apiService;
 
@@ -55,7 +62,7 @@ class _AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<_AuthGate> {
-  late final Future<bool> _startupFuture;
+  late final Future<AppUserRole?> _startupFuture;
 
   @override
   void initState() {
@@ -63,22 +70,26 @@ class _AuthGateState extends State<_AuthGate> {
     _startupFuture = _initializeApp();
   }
 
-  Future<bool> _initializeApp() async {
+  Future<AppUserRole?> _initializeApp() async {
     if (widget.initialServerConfig == null) {
       await LocalDbService.instance.migrateLegacyUrls();
     }
 
-    if (widget.initialAuthenticated != null) {
-      return widget.initialAuthenticated!;
+    if (widget.initialAuthenticated == false) {
+      return null;
+    }
+
+    if (widget.initialAuthenticated == true) {
+      return widget.initialRole ?? AppUserRole.staff;
     }
 
     final service = widget.apiService ?? ApiService.instance;
-    return service.hasStoredToken();
+    return service.resolveStartupRole();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
+    return FutureBuilder<AppUserRole?>(
       future: _startupFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
@@ -92,9 +103,14 @@ class _AuthGateState extends State<_AuthGate> {
 
         final sharedApiService = widget.apiService ?? ApiService.instance;
 
-        if (snapshot.data == true) {
+        if (snapshot.data == AppUserRole.parent) {
+          return ParentDashboardScreen(apiService: sharedApiService);
+        }
+
+        if (snapshot.data == AppUserRole.staff) {
           return HomeScreen(apiService: sharedApiService);
         }
+
         return LoginScreen(
           initialServerConfig: widget.initialServerConfig,
           apiService: sharedApiService,

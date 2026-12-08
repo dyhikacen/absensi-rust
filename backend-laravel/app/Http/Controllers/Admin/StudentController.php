@@ -6,10 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\StoreStudentRequest;
 use App\Http\Requests\Web\ToggleSuspensionRequest;
 use App\Http\Requests\Web\UpdateStudentRequest;
-use App\Models\Attendance;
-use App\Models\AttendanceSetting;
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Services\StudentAttendanceSummaryService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -54,7 +53,7 @@ class StudentController extends Controller
 
         return redirect()
             ->route('admin.students.index')
-            ->with('status', "Siswa {$student->full_name} berhasil ditambahkan dengan QR Token otomatis.");
+            ->with('status', "Siswa {$student->full_name} berhasil ditambahkan dengan QR Token dan PIN Orang Tua otomatis ({$student->parent_pin}).");
     }
 
     public function edit(Student $student): View
@@ -117,6 +116,18 @@ class StudentController extends Controller
             ->with('status', "QR Token baru untuk {$student->full_name} berhasil dibuat.");
     }
 
+    public function resetParentPin(Request $request, Student $student): RedirectResponse
+    {
+        $newPin = $student->regenerateParentPin();
+
+        $redirectUrl = $request->input('redirect_to') === 'stats'
+            ? route('admin.students.stats', $student)
+            : route('admin.students.index');
+
+        return redirect($redirectUrl)
+            ->with('status', "PIN Portal Orang Tua baru untuk {$student->full_name} berhasil dibuat: {$newPin}");
+    }
+
     public function card(Student $student): View
     {
         $student->load('schoolClass');
@@ -126,102 +137,12 @@ class StudentController extends Controller
         ]);
     }
 
-    public function stats(Request $request, Student $student): View
+    public function stats(Request $request, Student $student, StudentAttendanceSummaryService $summaryService): View
     {
         $student->load('schoolClass:id,name');
 
         $period = $this->resolveStatsPeriod($request);
-
-        $attendances = Attendance::query()
-            ->with('verifier:id,name')
-            ->where('student_id', $student->id)
-            ->whereBetween('attendance_date', [$period['start_date'], $period['end_date']])
-            ->orderByDesc('attendance_date')
-            ->get();
-
-        $lateThreshold = AttendanceSetting::query()->orderBy('id')->value('late_threshold_time') ?? '07:00:00';
-
-        $hadirCount = 0;
-        $telatCount = 0;
-        $izinCount = 0;
-        $sakitCount = 0;
-        $alpaCount = 0;
-        $totalLateMinutes = 0;
-
-        $thresholdTime = Carbon::createFromFormat('H:i:s', strlen($lateThreshold) === 5 ? $lateThreshold.':00' : $lateThreshold);
-        $dayNames = [
-            0 => 'Minggu',
-            1 => 'Senin',
-            2 => 'Selasa',
-            3 => 'Rabu',
-            4 => 'Kamis',
-            5 => 'Jumat',
-            6 => 'Sabtu',
-        ];
-        $sourceLabels = [
-            'rust_scan' => 'Scan QR Real-time',
-            'rust_offline_sync' => 'Batch Offline',
-            'pondok_web' => 'Izin/Sakit Pondok',
-            'cron_auto_alpa' => 'Auto-Alpa',
-        ];
-
-        $historyRows = $attendances->map(static function (Attendance $row) use (
-            &$hadirCount,
-            &$telatCount,
-            &$izinCount,
-            &$sakitCount,
-            &$alpaCount,
-            &$totalLateMinutes,
-            $thresholdTime,
-            $dayNames,
-            $sourceLabels
-        ): array {
-            $lateMinutes = null;
-
-            switch ($row->status) {
-                case 'hadir':
-                    $hadirCount++;
-                    break;
-                case 'telat':
-                    $telatCount++;
-                    if ($row->check_in_time !== null && $thresholdTime !== false) {
-                        $normalizedCheckIn = strlen($row->check_in_time) === 5
-                            ? $row->check_in_time.':00'
-                            : $row->check_in_time;
-                        $checkIn = Carbon::createFromFormat('H:i:s', $normalizedCheckIn);
-                        if ($checkIn !== false && $checkIn->greaterThan($thresholdTime)) {
-                            $lateMinutes = (int) $thresholdTime->diffInMinutes($checkIn);
-                            $totalLateMinutes += $lateMinutes;
-                        }
-                    }
-                    break;
-                case 'izin':
-                    $izinCount++;
-                    break;
-                case 'sakit':
-                    $sakitCount++;
-                    break;
-                case 'alpa':
-                    $alpaCount++;
-                    break;
-            }
-
-            return [
-                'attendance_date' => $row->attendance_date->format('Y-m-d'),
-                'day_name' => $dayNames[$row->attendance_date->dayOfWeek] ?? '-',
-                'check_in_time' => $row->check_in_time,
-                'late_minutes' => $lateMinutes,
-                'status' => $row->status,
-                'source_label' => $sourceLabels[$row->source] ?? $row->source,
-                'verifier_name' => $row->verifier?->name,
-                'notes' => $row->notes,
-            ];
-        });
-
-        $totalRecorded = $attendances->count();
-        $attendanceRate = $totalRecorded > 0
-            ? round((($hadirCount + $telatCount) / $totalRecorded) * 100, 1)
-            : 0.0;
+        $report = $summaryService->buildReport($student, $period['start_date'], $period['end_date']);
 
         $allStudents = Student::query()
             ->with('schoolClass:id,name')
@@ -232,19 +153,9 @@ class StudentController extends Controller
             'student' => $student,
             'allStudents' => $allStudents,
             'period' => $period,
-            'lateThresholdShort' => substr($lateThreshold, 0, 5),
-            'stats' => [
-                'total_recorded' => $totalRecorded,
-                'attendance_rate' => $attendanceRate,
-                'hadir' => $hadirCount,
-                'telat' => $telatCount,
-                'late_minutes' => $totalLateMinutes,
-                'izin' => $izinCount,
-                'sakit' => $sakitCount,
-                'izin_sakit' => $izinCount + $sakitCount,
-                'alpa' => $alpaCount,
-            ],
-            'historyRows' => $historyRows,
+            'lateThresholdShort' => $report['late_threshold_short'],
+            'stats' => $report['stats'],
+            'historyRows' => $report['history_rows'],
             'monthNames' => [
                 1 => 'Januari',
                 2 => 'Februari',

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\JwtAuthMiddleware;
 use App\Http\Middleware\RoleMiddleware;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,6 +29,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(function (AuthenticationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'UNAUTHORIZED',
+                    'message' => 'Token autentikasi tidak ditemukan atau sudah tidak berlaku.',
+                    'data' => null,
+                ], Response::HTTP_UNAUTHORIZED);
+            }
+
+            return null;
+        });
 
         $exceptions->render(function (ValidationException $e, Request $request) {
             if ($request->is('api/*')) {

@@ -7,9 +7,9 @@ import '../models/school_schedule.dart';
 import '../models/server_config.dart';
 
 class LocalDbService {
-  LocalDbService._();
+  LocalDbService();
 
-  static final LocalDbService instance = LocalDbService._();
+  static final LocalDbService instance = LocalDbService();
 
   static const String _dbName = 'absensi_qr_local.db';
   static const String _keyLaravelUrl = 'laravel_base_url';

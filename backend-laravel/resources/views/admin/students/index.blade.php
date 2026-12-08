@@ -75,6 +75,7 @@
                     <th class="px-4 py-3">Kelas</th>
                     <th class="px-4 py-3">Tipe</th>
                     <th class="px-4 py-3">QR Token</th>
+                    <th class="px-4 py-3">PIN Orang Tua</th>
                     <th class="px-4 py-3">Status</th>
                     <th class="px-4 py-3 text-right">Aksi Cepat</th>
                 </tr>
@@ -102,6 +103,21 @@
                         </td>
                         <td class="font-mono-tabular px-4 py-3 text-xs text-[#334155]">
                             {{ $student->qr_token }}
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono-tabular inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-bold tracking-wider text-[#0F172A]">
+                                    {{ $student->parent_pin ?? '------' }}
+                                </span>
+                                <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
+                                      onsubmit="return confirm('Reset PIN Portal Orang Tua untuk ' + @js($student->full_name) + '? Sesi login wali sebelumnya akan dicabut.')">
+                                    @csrf
+                                    <button type="submit"
+                                            class="min-h-[44px] border border-[#CBD5E1] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]">
+                                        Reset PIN
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                         <td class="px-4 py-3">
                             @if (! $student->is_active)
@@ -160,7 +176,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="px-4 py-8 text-center text-sm text-[#334155]">Tidak ada siswa ditemukan.</td>
+                        <td colspan="7" class="px-4 py-8 text-center text-sm text-[#334155]">Tidak ada siswa ditemukan.</td>
                     </tr>
                 @endforelse
                 </tbody>

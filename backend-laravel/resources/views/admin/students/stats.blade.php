@@ -89,6 +89,25 @@
                     </dd>
                 </div>
             </dl>
+
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
+                <div>
+                    <span class="block text-xs text-[#334155]">PIN Portal Orang Tua (Login Wali bersama NIS)</span>
+                    <span class="font-mono-tabular mt-0.5 inline-block border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-base font-bold tracking-widest text-[#0F172A]">
+                        {{ $student->parent_pin ?? 'Belum Diatur' }}
+                    </span>
+                </div>
+                <form method="POST" action="{{ route('admin.students.reset-parent-pin', $student) }}"
+                      onsubmit="return confirm('Reset PIN Portal Orang Tua untuk ' + @js($student->full_name) + '? Sesi login wali sebelumnya akan dicabut.')">
+                    @csrf
+                    <input type="hidden" name="redirect_to" value="stats">
+                    <button type="submit"
+                            class="min-h-[44px] border border-[#CBD5E1] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]">
+                        Reset PIN Orang Tua
+                    </button>
+                </form>
+            </div>
+
             @if ($student->is_suspended && $student->suspension_reason)
                 <p class="mt-3 border-t border-[#E2E8F0] pt-2 text-xs font-medium text-[#991B1B]">
                     Catatan Skorsing: {{ $student->suspension_reason }}

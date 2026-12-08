@@ -38,6 +38,7 @@ erDiagram
         bigint class_id FK
         varchar nis UK
         varchar qr_token UK
+        varchar parent_pin
         varchar full_name
         enum student_type
         boolean is_suspended
@@ -126,8 +127,9 @@ Menyimpan data siswa reguler maupun santri pondok beserta token QR dan status sk
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `BIGINT UNSIGNED` | NO | `AUTO_INCREMENT` | `PRIMARY KEY` | ID unik siswa |
 | `class_id` | `BIGINT UNSIGNED` | NO | - | `FOREIGN KEY` (`classes.id`) | `ON UPDATE CASCADE ON DELETE RESTRICT` |
-| `nis` | `VARCHAR(30)` | NO | - | `UNIQUE` (`uq_students_nis`) | Nomor Induk Siswa |
+| `nis` | `VARCHAR(30)` | NO | - | `UNIQUE` (`uq_students_nis`), composite `INDEX` (`idx_students_nis_parent_pin`) | Nomor Induk Siswa |
 | `qr_token` | `VARCHAR(64)` | NO | - | `UNIQUE` (`uq_students_qr_token`) | Payload unik pada kartu QR siswa (bukan ID urut) |
+| `parent_pin` | `VARCHAR(6)` | YES | `NULL` | composite `INDEX` (`idx_students_nis_parent_pin`) | PIN 6 digit numerik akses Portal Orang Tua / Wali (auto-generate saat create/backfill) |
 | `full_name` | `VARCHAR(150)` | NO | - | - | Nama lengkap siswa |
 | `student_type` | `ENUM('reguler','pondok')` | NO | `'reguler'` | `INDEX` (`idx_students_type`) | Kategori siswa reguler atau santri pondok |
 | `is_suspended` | `TINYINT(1)` | NO | `0` | `INDEX` (`idx_students_is_suspended`) | `1` jika siswa sedang diskors (`DENIED_SUSPENDED` saat scan) |
@@ -198,5 +200,6 @@ Menyimpan riwayat pengajuan dan status persetujuan `sakit` / `izin` santri pondo
 Selain 6 tabel domain inti di atas, migrasi bawaan `backend-laravel` mempertahankan tabel infrastruktur framework berikut:
 - `password_reset_tokens` (reset password web)
 - `sessions` (penyimpanan session web Laravel untuk `admin` dan `pengurus_pondok`)
+- `personal_access_tokens` (token akses Laravel Sanctum berrelasi polimorfik ke `students` untuk Portal Orang Tua)
 - `cache` & `cache_locks` (cache aplikasi & lock scheduler `withoutOverlapping()`)
 - `jobs`, `job_batches`, & `failed_jobs` (antrean internal Laravel jika digunakan)

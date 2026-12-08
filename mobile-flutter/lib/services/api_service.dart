@@ -6,12 +6,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../models/cached_student.dart';
+import '../models/parent_portal_models.dart';
 import '../models/scan_result.dart';
 import '../models/school_schedule.dart';
 import '../models/server_config.dart';
 import '../utils/time_helper.dart';
 import 'local_db_service.dart';
 import 'secure_storage_service.dart';
+import 'session_preferences_service.dart';
 
 class ApiException implements Exception {
   ApiException(this.message, {this.statusCode});
@@ -28,6 +30,16 @@ class AuthExpiredException extends ApiException {
       : super(statusCode: 401);
 }
 
+class ParentAuthExpiredException extends AuthExpiredException {
+  ParentAuthExpiredException([
+    super.message = 'Sesi Portal Orang Tua berakhir atau PIN telah diubah. Silakan masuk ulang.',
+  ]);
+}
+
+class ParentOfflineException extends ApiException {
+  ParentOfflineException(super.message);
+}
+
 class OfflineFallbackException implements Exception {
   OfflineFallbackException(this.reason);
 
@@ -39,9 +51,11 @@ class ApiService {
     http.Client? client,
     SecureStorageService? secureStorage,
     LocalDbService? localDb,
+    SessionPreferencesService? sessionPrefs,
   })  : _client = client ?? _createDefaultHttpClient(),
         _secureStorage = secureStorage ?? SecureStorageService(),
-        _localDb = localDb ?? LocalDbService.instance;
+        _localDb = localDb ?? LocalDbService.instance,
+        _sessionPrefs = sessionPrefs ?? SessionPreferencesService.instance;
 
   static final ApiService instance = ApiService();
 
@@ -52,6 +66,7 @@ class ApiService {
   final http.Client _client;
   final SecureStorageService _secureStorage;
   final LocalDbService _localDb;
+  final SessionPreferencesService _sessionPrefs;
 
   static http.Client _createDefaultHttpClient() {
     final ioHttpClient = HttpClient()
@@ -116,6 +131,7 @@ class ApiService {
     }
 
     await _secureStorage.saveJwtToken(token);
+    await _sessionPrefs.saveActiveRole(AppUserRole.staff);
     await _localDb.saveUserProfile(
       name: (user['name'] as String?) ?? 'Petugas',
       email: (user['email'] as String?) ?? email.trim(),
@@ -344,11 +360,349 @@ class ApiService {
   Future<void> logout() async {
     await _secureStorage.deleteJwtToken();
     await _localDb.clearUserSession();
+    await _sessionPrefs.clearActiveRole();
   }
 
   Future<bool> hasStoredToken() async {
     final token = await _secureStorage.readJwtToken();
     return token != null && token.trim().isNotEmpty;
+  }
+
+  /// Resolves which authenticated role should open on app startup (`staff`, `parent`, or `null`).
+  Future<AppUserRole?> resolveStartupRole() async {
+    final storedRole = await _sessionPrefs.getActiveRole();
+
+    if (storedRole == AppUserRole.parent) {
+      if (await _hasValidParentSession()) {
+        return AppUserRole.parent;
+      }
+      if (await hasStoredToken()) {
+        await _sessionPrefs.saveActiveRole(AppUserRole.staff);
+        return AppUserRole.staff;
+      }
+      await _sessionPrefs.clearActiveRole();
+      return null;
+    }
+
+    if (await hasStoredToken()) {
+      return AppUserRole.staff;
+    }
+
+    if (await _hasValidParentSession()) {
+      await _sessionPrefs.saveActiveRole(AppUserRole.parent);
+      return AppUserRole.parent;
+    }
+
+    return null;
+  }
+
+  Future<bool> _hasValidParentSession() async {
+    final children = await _sessionPrefs.getSavedChildren();
+    if (children.isEmpty) {
+      return false;
+    }
+
+    final activeNis = await _sessionPrefs.getActiveParentNis();
+    if (activeNis != null) {
+      final token = await _secureStorage.readParentToken(activeNis);
+      if (token != null && token.trim().isNotEmpty) {
+        return true;
+      }
+    }
+
+    for (final child in children) {
+      final token = await _secureStorage.readParentToken(child.nis);
+      if (token != null && token.trim().isNotEmpty) {
+        await _sessionPrefs.setActiveParentNis(child.nis);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  Future<ParentStudentProfile> parentLogin({
+    required ServerConfig config,
+    required String nis,
+    required String parentPin,
+  }) async {
+    await _localDb.saveServerConfig(config);
+
+    final uri = ServerConfig.buildEndpointUri(
+      config.normalizedLaravelBaseUrl,
+      '/api/v1/parent/login',
+    );
+
+    final response = await _executeHttp(
+      () => _client
+          .post(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'nis': nis.trim(),
+              'parent_pin': parentPin.trim(),
+            }),
+          )
+          .timeout(_receiveTimeout),
+      timeoutMessage: 'Koneksi ke server Portal Orang Tua timeout. Periksa jaringan.',
+      offlineMessage:
+          'Tidak dapat terhubung ke server (${config.normalizedLaravelBaseUrl}).',
+      tlsMessage: 'Koneksi HTTPS gagal terhubung ke server.',
+    );
+
+    final body = _decodeJsonMap(response.body);
+    if (response.statusCode != 200 || body['success'] != true) {
+      final validationError = _extractValidationMessage(body);
+      final msg = validationError ??
+          (body['message'] as String?) ??
+          'Login orang tua gagal (HTTP ${response.statusCode}).';
+      throw ApiException(msg, statusCode: response.statusCode);
+    }
+
+    final data = body['data'] as Map<String, dynamic>?;
+    final token = data?['token'] as String?;
+    final studentMap = data?['student'] as Map<String, dynamic>?;
+
+    if (token == null || token.trim().isEmpty || studentMap == null) {
+      throw ApiException('Respons login orang tua tidak lengkap dari server.');
+    }
+
+    final profile = ParentStudentProfile.fromJson(studentMap);
+    if (profile.nis.isEmpty) {
+      throw ApiException('Data NIS anak tidak valid dari server.');
+    }
+
+    await _secureStorage.saveParentToken(profile.nis, token);
+    await _sessionPrefs.upsertChildProfile(profile, makeActive: true);
+    await _sessionPrefs.saveActiveRole(AppUserRole.parent);
+
+    return profile;
+  }
+
+  Future<ParentDashboardData> fetchParentDashboard({
+    int? month,
+    int? year,
+  }) async {
+    final activeChild = await _sessionPrefs.getActiveChildProfile();
+    if (activeChild == null) {
+      throw ParentAuthExpiredException('Belum ada profil anak yang tersimpan.');
+    }
+
+    final token = await _secureStorage.readParentToken(activeChild.nis);
+    if (token == null || token.trim().isEmpty) {
+      throw ParentAuthExpiredException();
+    }
+
+    final config = await _localDb.getServerConfig();
+    final baseUri = ServerConfig.buildEndpointUri(
+      config.normalizedLaravelBaseUrl,
+      '/api/v1/parent/dashboard',
+    );
+    final queryParams = <String, String>{
+      if (month != null) 'month': month.toString(),
+      if (year != null) 'year': year.toString(),
+    };
+    final uri = queryParams.isEmpty
+        ? baseUri
+        : baseUri.replace(queryParameters: queryParams);
+
+    late http.Response response;
+    try {
+      response = await _client
+          .get(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(_receiveTimeout);
+    } on TimeoutException {
+      throw ParentOfflineException(
+        'Koneksi timeout saat memuat status kehadiran. Periksa jaringan lalu tarik layar ke bawah.',
+      );
+    } on SocketException {
+      throw ParentOfflineException(
+        'Sedang offline. Tidak dapat menghubungi server saat ini.',
+      );
+    } on HandshakeException {
+      throw ParentOfflineException('Koneksi HTTPS terganggu (handshake gagal).');
+    } on TlsException {
+      throw ParentOfflineException('Koneksi aman TLS ke server terputus.');
+    } on http.ClientException catch (e) {
+      throw ParentOfflineException('Jaringan tidak tersedia: ${e.message}');
+    }
+
+    final body = _decodeJsonMap(response.body);
+    if (response.statusCode == 401 ||
+        (response.statusCode == 403 &&
+            body['code'] == 'FORBIDDEN_PARENT_SCOPE')) {
+      throw ParentAuthExpiredException(
+        (body['message'] as String?) ??
+            'Sesi Portal Orang Tua berakhir. Silakan login ulang.',
+      );
+    }
+
+    if (response.statusCode != 200 || body['success'] != true) {
+      final msg = (body['message'] as String?) ??
+          'Gagal memuat data kehadiran anak (HTTP ${response.statusCode}).';
+      throw ApiException(msg, statusCode: response.statusCode);
+    }
+
+    final data = body['data'] as Map<String, dynamic>?;
+    if (data == null) {
+      throw ApiException('Format data dashboard orang tua tidak valid.');
+    }
+
+    final dashboard = ParentDashboardData.fromJson(data);
+    await _sessionPrefs.saveCachedDashboard(activeChild.nis, dashboard);
+    await _sessionPrefs.upsertChildProfile(
+      ParentStudentProfile(
+        id: activeChild.id,
+        nis: dashboard.student.nis.isNotEmpty
+            ? dashboard.student.nis
+            : activeChild.nis,
+        name: dashboard.student.name,
+        className: dashboard.student.className,
+        studentType: dashboard.student.studentType,
+      ),
+      makeActive: false,
+    );
+
+    return dashboard;
+  }
+
+  Future<ParentDashboardData?> loadCachedParentDashboard({
+    int? month,
+    int? year,
+  }) async {
+    final activeNis = await _sessionPrefs.getActiveParentNis();
+    if (activeNis == null || activeNis.isEmpty) {
+      return null;
+    }
+    return _sessionPrefs.getCachedDashboard(
+      activeNis,
+      month: month,
+      year: year,
+    );
+  }
+
+  Future<List<ParentStudentProfile>> getSavedChildren() {
+    return _sessionPrefs.getSavedChildren();
+  }
+
+  Future<ParentStudentProfile?> getActiveChildProfile() {
+    return _sessionPrefs.getActiveChildProfile();
+  }
+
+  Future<void> switchActiveChild(String nis) async {
+    final token = await _secureStorage.readParentToken(nis);
+    if (token == null || token.trim().isEmpty) {
+      throw ParentAuthExpiredException(
+        'Token akses untuk anak ber-NIS $nis sudah tidak tersedia. Silakan masuk ulang.',
+      );
+    }
+    await _sessionPrefs.setActiveParentNis(nis);
+    await _sessionPrefs.saveActiveRole(AppUserRole.parent);
+  }
+
+  Future<ParentStudentProfile?> parentLogout({
+    String? nis,
+    bool allAccounts = false,
+  }) async {
+    final config = await _localDb.getServerConfig();
+    final logoutUri = ServerConfig.buildEndpointUri(
+      config.normalizedLaravelBaseUrl,
+      '/api/v1/parent/logout',
+    );
+
+    if (allAccounts) {
+      final children = await _sessionPrefs.getSavedChildren();
+      for (final child in children) {
+        final token = await _secureStorage.readParentToken(child.nis);
+        if (token != null && token.trim().isNotEmpty) {
+          await _bestEffortParentLogout(logoutUri, token);
+        }
+      }
+      await _secureStorage.deleteAllParentTokens(
+        children.map((item) => item.nis),
+      );
+      await _sessionPrefs.clearAllParentAccounts();
+      await _sessionPrefs.clearActiveRole();
+      return null;
+    }
+
+    final targetNis = nis ?? await _sessionPrefs.getActiveParentNis();
+    if (targetNis != null && targetNis.isNotEmpty) {
+      final token = await _secureStorage.readParentToken(targetNis);
+      if (token != null && token.trim().isNotEmpty) {
+        await _bestEffortParentLogout(logoutUri, token);
+      }
+      await _secureStorage.deleteParentToken(targetNis);
+      final nextActive = await _sessionPrefs.removeChildProfile(targetNis);
+      if (nextActive == null) {
+        await _sessionPrefs.clearActiveRole();
+      }
+      return nextActive;
+    }
+
+    await _sessionPrefs.clearActiveRole();
+    return null;
+  }
+
+  Future<void> _bestEffortParentLogout(Uri logoutUri, String token) async {
+    try {
+      await _client
+          .post(
+            logoutUri,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Logout lokal tetap berjalan meskipun perangkat sedang offline.
+    }
+  }
+
+  Future<http.Response> _executeHttp(
+    Future<http.Response> Function() requestFn, {
+    required String timeoutMessage,
+    required String offlineMessage,
+    required String tlsMessage,
+  }) async {
+    try {
+      return await requestFn();
+    } on TimeoutException {
+      throw ApiException(timeoutMessage);
+    } on SocketException {
+      throw ApiException(offlineMessage);
+    } on HandshakeException {
+      throw ApiException(tlsMessage);
+    } on TlsException {
+      throw ApiException(tlsMessage);
+    } on http.ClientException catch (e) {
+      throw ApiException('Gagal menghubungi server: ${e.message}');
+    }
+  }
+
+  String? _extractValidationMessage(Map<String, dynamic> body) {
+    final data = body['data'];
+    if (data is Map<String, dynamic>) {
+      final errors = data['errors'];
+      if (errors is Map<String, dynamic>) {
+        for (final value in errors.values) {
+          if (value is List && value.isNotEmpty && value.first is String) {
+            return value.first as String;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   Future<String> _requireToken() async {
