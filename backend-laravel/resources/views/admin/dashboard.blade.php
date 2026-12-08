@@ -79,7 +79,10 @@
                     @forelse ($topLateStudents as $row)
                         <tr>
                             <td class="py-2 pr-3 font-medium text-[#0F172A]">
-                                {{ $row['name'] }}
+                                <a href="{{ route('admin.students.stats', $row['student_id']) }}"
+                                   class="underline decoration-[#CBD5E1] underline-offset-4 hover:decoration-[#0F172A]">
+                                    {{ $row['name'] }}
+                                </a>
                                 <span class="font-mono-tabular block text-xs text-[#334155]">{{ $row['nis'] }}</span>
                             </td>
                             <td class="py-2 pr-3 text-[#334155]">{{ $row['class_name'] }}</td>
@@ -116,7 +119,10 @@
                     @forelse ($topAlpaStudents as $row)
                         <tr>
                             <td class="py-2 pr-3 font-medium text-[#0F172A]">
-                                {{ $row['name'] }}
+                                <a href="{{ route('admin.students.stats', $row['student_id']) }}"
+                                   class="underline decoration-[#CBD5E1] underline-offset-4 hover:decoration-[#0F172A]">
+                                    {{ $row['name'] }}
+                                </a>
                                 <span class="font-mono-tabular block text-xs text-[#334155]">{{ $row['nis'] }}</span>
                             </td>
                             <td class="py-2 pr-3 text-[#334155]">{{ $row['class_name'] }}</td>

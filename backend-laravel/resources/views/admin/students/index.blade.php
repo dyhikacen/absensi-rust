@@ -83,7 +83,10 @@
                 @forelse ($students as $student)
                     <tr>
                         <td class="px-4 py-3">
-                            <div class="font-semibold text-[#0F172A]">{{ $student->full_name }}</div>
+                            <a href="{{ route('admin.students.stats', $student) }}"
+                               class="font-semibold text-[#0F172A] underline decoration-[#CBD5E1] underline-offset-4 hover:decoration-[#0F172A]">
+                                {{ $student->full_name }}
+                            </a>
                             <div class="font-mono-tabular text-xs text-[#334155]">NIS: {{ $student->nis }}</div>
                             @if ($student->is_suspended && $student->suspension_reason)
                                 <div class="mt-1 text-xs font-medium text-[#991B1B]">
@@ -111,6 +114,11 @@
                         </td>
                         <td class="px-4 py-3">
                             <div class="flex flex-wrap justify-end gap-2">
+                                <a href="{{ route('admin.students.stats', $student) }}"
+                                   class="inline-flex min-h-[44px] items-center border border-[#0F172A] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]">
+                                    Statistik
+                                </a>
+
                                 <a href="{{ route('admin.students.card', $student) }}"
                                    class="inline-flex min-h-[44px] items-center border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]">
                                     Kartu QR

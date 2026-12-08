@@ -14,11 +14,12 @@
             <div>
                 <label for="date" class="mb-1 block text-xs font-medium text-[#334155]">Tanggal</label>
                 <input id="date" name="date" type="date" value="{{ $filters['date'] }}"
+                       onchange="this.form.submit()"
                        class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
             </div>
             <div>
                 <label for="status" class="mb-1 block text-xs font-medium text-[#334155]">Status</label>
-                <select id="status" name="status" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
+                <select id="status" name="status" onchange="this.form.submit()" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
                     <option value="">Semua Status</option>
                     @foreach (['hadir', 'telat', 'izin', 'sakit', 'alpa'] as $st)
                         <option value="{{ $st }}" @selected($filters['status'] === $st)>{{ ucfirst($st) }}</option>
@@ -27,7 +28,7 @@
             </div>
             <div>
                 <label for="class_id" class="mb-1 block text-xs font-medium text-[#334155]">Kelas</label>
-                <select id="class_id" name="class_id" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
+                <select id="class_id" name="class_id" onchange="this.form.submit()" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
                     <option value="">Semua Kelas</option>
                     @foreach ($classes as $class)
                         <option value="{{ $class->id }}" @selected($filters['class_id'] == $class->id)>{{ $class->name }}</option>
@@ -36,7 +37,7 @@
             </div>
             <div>
                 <label for="student_type" class="mb-1 block text-xs font-medium text-[#334155]">Tipe Siswa</label>
-                <select id="student_type" name="student_type" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
+                <select id="student_type" name="student_type" onchange="this.form.submit()" class="min-h-[44px] w-full border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A]">
                     <option value="">Semua Tipe</option>
                     <option value="reguler" @selected($filters['student_type'] === 'reguler')>Reguler</option>
                     <option value="pondok" @selected($filters['student_type'] === 'pondok')>Santri Pondok</option>
@@ -102,7 +103,14 @@
                     @endphp
                     <tr>
                         <td class="px-4 py-3">
-                            <div class="font-semibold text-[#0F172A]">{{ $row->student?->full_name ?? '-' }}</div>
+                            @if ($row->student)
+                                <a href="{{ route('admin.students.stats', $row->student) }}"
+                                   class="font-semibold text-[#0F172A] underline decoration-[#CBD5E1] underline-offset-4 hover:decoration-[#0F172A]">
+                                    {{ $row->student->full_name }}
+                                </a>
+                            @else
+                                <div class="font-semibold text-[#0F172A]">-</div>
+                            @endif
                             <div class="font-mono-tabular text-xs text-[#334155]">{{ $row->student?->nis ?? '-' }}</div>
                         </td>
                         <td class="px-4 py-3 text-[#334155]">

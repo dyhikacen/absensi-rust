@@ -5,24 +5,23 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\SchoolClass;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class AttendanceController extends Controller
 {
     public function index(Request $request): View
     {
-        $selectedDate = (string) $request->input('date', now()->toDateString());
+        $selectedDate = $this->resolveDate((string) $request->input('date', ''));
         $selectedStatus = (string) $request->input('status', '');
         $selectedClassId = $request->input('class_id');
         $selectedType = (string) $request->input('student_type', '');
 
-        $baseQuery = Attendance::query()
+        $scopedDateQuery = Attendance::query()
             ->where('attendance_date', $selectedDate)
-            ->when(in_array($selectedStatus, ['hadir', 'telat', 'izin', 'sakit', 'alpa'], true), static function (Builder $query) use ($selectedStatus): void {
-                $query->where('status', $selectedStatus);
-            })
             ->when($selectedClassId, static function (Builder $query) use ($selectedClassId): void {
                 $query->whereHas('student', static fn (Builder $studentQuery) => $studentQuery->where('class_id', (int) $selectedClassId));
             })
@@ -30,17 +29,19 @@ class AttendanceController extends Controller
                 $query->whereHas('student', static fn (Builder $studentQuery) => $studentQuery->where('student_type', $selectedType));
             });
 
-        $attendances = (clone $baseQuery)
+        $dateSummary = (clone $scopedDateQuery)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $attendances = (clone $scopedDateQuery)
+            ->when(in_array($selectedStatus, ['hadir', 'telat', 'izin', 'sakit', 'alpa'], true), static function (Builder $query) use ($selectedStatus): void {
+                $query->where('status', $selectedStatus);
+            })
             ->with(['student.schoolClass:id,name', 'verifier:id,name'])
             ->orderByDesc('updated_at')
             ->paginate(25)
             ->withQueryString();
-
-        $dateSummary = Attendance::query()
-            ->where('attendance_date', $selectedDate)
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
 
         $classes = SchoolClass::query()->orderBy('grade_level')->orderBy('name')->get();
 
@@ -55,5 +56,19 @@ class AttendanceController extends Controller
                 'student_type' => $selectedType,
             ],
         ]);
+    }
+
+    private function resolveDate(string $rawDate): string
+    {
+        $trimmed = trim($rawDate);
+        if ($trimmed === '') {
+            return now()->toDateString();
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $trimmed)->toDateString();
+        } catch (Throwable) {
+            return now()->toDateString();
+        }
     }
 }

@@ -53,6 +53,7 @@ Route::prefix('admin')
         Route::patch('/students/{student}/suspend', [StudentController::class, 'toggleSuspension'])->name('students.suspend');
         Route::post('/students/{student}/reset-qr', [StudentController::class, 'resetQr'])->name('students.reset-qr');
         Route::get('/students/{student}/card', [StudentController::class, 'card'])->name('students.card');
+        Route::get('/students/{student}/statistik', [StudentController::class, 'stats'])->name('students.stats');
 
         Route::get('/settings', [AttendanceSettingController::class, 'edit'])->name('settings.edit');
         Route::put('/settings', [AttendanceSettingController::class, 'update'])->name('settings.update');
